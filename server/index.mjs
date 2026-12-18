@@ -1,0 +1,155 @@
+import { createServer } from 'node:http';
+import { readFile, mkdir, rename, writeFile } from 'node:fs/promises';
+import { createHash, timingSafeEqual } from 'node:crypto';
+import { dirname, extname, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { spawn } from 'node:child_process';
+import { eventDeviceEui, isStoredUplink, normalizeUplink } from '../src/uplink.mjs';
+
+const root = fileURLToPath(new URL('../dist/browser/', import.meta.url));
+const dataFile = resolve(process.env.FG_DATA_FILE || fileURLToPath(new URL('../data/uplinks.json', import.meta.url)));
+const secret = process.env.FG_WEBHOOK_TOKEN;
+const deviceEui = process.env.FG_DEVICE_EUI?.trim().toLowerCase();
+const esibGatewayId = process.env.FG_ESIB_GATEWAY_ID?.trim().toLowerCase() || null;
+const port = Number(process.env.FG_PORT || 4208);
+const eui = /^[a-f0-9]{16}$/;
+
+if (secret && (secret.length < 24 || !eui.test(deviceEui || ''))) {
+  throw new Error('Set a webhook token of at least 24 characters and a valid FG_DEVICE_EUI to enable ingestion.');
+}
+if (esibGatewayId && !eui.test(esibGatewayId)) throw new Error('FG_ESIB_GATEWAY_ID must be a 16-digit hexadecimal EUI.');
+if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('FG_PORT must be between 1 and 65535.');
+
+const contentTypes = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.webp': 'image/webp',
+  '.png': 'image/png',
+};
+
+const sha = value => createHash('sha256').update(value).digest();
+const expectedToken = secret ? sha(secret) : null;
+const localOrigin = 'http://127.0.0.1';
+const autoPort = process.argv.includes('--auto-port');
+let portFallbackUsed = false;
+let uplinks;
+try {
+  uplinks = JSON.parse(await readFile(dataFile, 'utf8'));
+  if (!Array.isArray(uplinks)) throw new Error('Expected an array of stored uplinks.');
+  uplinks = uplinks.filter(isStoredUplink);
+} catch (error) {
+  if (error.code !== 'ENOENT') throw error;
+  uplinks = [];
+}
+let writeQueue = Promise.resolve();
+
+function send(response, code, body) {
+  response.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  response.end(JSON.stringify(body));
+}
+
+async function save(frame) {
+  const update = writeQueue.then(async () => {
+    if (uplinks.some(item => item.id === frame.id)) return;
+    const next = [frame, ...uplinks].sort((a, b) => (b.time ?? '').localeCompare(a.time ?? '')).slice(0, 500);
+    await mkdir(dirname(dataFile), { recursive: true });
+    const temp = dataFile + '.tmp';
+    await writeFile(temp, JSON.stringify(next), { mode: 0o600 });
+    await rename(temp, dataFile);
+    uplinks = next;
+  });
+  writeQueue = update.catch(() => {});
+  return update;
+}
+
+async function ingest(request, response, url) {
+  if (!expectedToken) return send(response, 503, { error: 'Webhook is disabled.' });
+  const candidate = request.headers['x-forestguard-token'];
+  if (typeof candidate !== 'string' || !timingSafeEqual(sha(candidate), expectedToken)) {
+    return send(response, 401, { error: 'Invalid webhook token.' });
+  }
+  if (url.searchParams.get('event') !== 'up') return response.writeHead(204).end();
+  if (request.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') {
+    return send(response, 415, { error: 'Use ChirpStack JSON encoding.' });
+  }
+
+  const chunks = [];
+  let length = 0;
+  for await (const chunk of request.iterator({ destroyOnReturn: false })) {
+    length += chunk.length;
+    if (length > 100_000) {
+      response.setHeader('Connection', 'close');
+      return send(response, 413, { error: 'Uplink exceeds the size limit.' });
+    }
+    chunks.push(chunk);
+  }
+
+  let event;
+  try {
+    event = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    return send(response, 400, { error: 'Invalid JSON.' });
+  }
+  if (eventDeviceEui(event) !== deviceEui) return response.writeHead(204).end();
+  let frame;
+  try {
+    frame = normalizeUplink(event);
+  } catch (error) {
+    return send(response, 422, { error: error.message });
+  }
+  await save(frame);
+  response.writeHead(204).end();
+}
+
+const server = createServer(async (request, response) => {
+  response.setHeader('X-Content-Type-Options', 'nosniff');
+  try {
+    const url = new URL(request.url, localOrigin);
+    if (url.pathname === '/api/uplinks' && request.method === 'GET') {
+      return send(response, 200, { uplinks, esibGatewayId, ingestionEnabled: Boolean(expectedToken) });
+    }
+    if (url.pathname === '/api/chirpstack' && request.method === 'POST') return await ingest(request, response, url);
+    if (!['GET', 'HEAD'].includes(request.method) || url.pathname.startsWith('/api/')) {
+      return send(response, 404, { error: 'Route not found.' });
+    }
+
+    const relative = url.pathname === '/' ? 'index.html' : decodeURIComponent(url.pathname.slice(1));
+    const file = resolve(root, relative);
+    if (!file.startsWith(resolve(root) + sep)) return send(response, 404, { error: 'File not found.' });
+    const content = await readFile(file);
+    response.writeHead(200, { 'Content-Type': contentTypes[extname(file)] || 'application/octet-stream' });
+    response.end(request.method === 'HEAD' ? undefined : content);
+  } catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'EISDIR' || error instanceof URIError) {
+      return send(response, 404, { error: 'File not found.' });
+    }
+    console.error('ForestGuard local service error:', error.message);
+    if (response.headersSent) return response.end();
+    send(response, 500, { error: 'Local service error.' });
+  }
+});
+
+server.requestTimeout = 15000;
+server.on('error', error => {
+  if (error.code === 'EADDRINUSE' && autoPort && !portFallbackUsed) {
+    portFallbackUsed = true;
+    server.listen(0, '127.0.0.1');
+    return;
+  }
+  console.error(error.code === 'EADDRINUSE'
+    ? 'Port ' + port + ' is already in use. Set FG_PORT or pass --auto-port.'
+    : error.message);
+  process.exitCode = 1;
+});
+server.on('listening', () => {
+  const dashboardUrl = localOrigin + ':' + server.address().port;
+  console.log('ForestGuard AI  ' + dashboardUrl);
+  console.log('Close this window or press Ctrl+C to stop the dashboard.');
+  if (process.argv.includes('--open') && process.platform === 'win32') {
+    spawn('rundll32.exe', ['url.dll,FileProtocolHandler', dashboardUrl], { windowsHide: true, stdio: 'ignore' }).on('error', () => {});
+  }
+});
+server.listen(port, '127.0.0.1');

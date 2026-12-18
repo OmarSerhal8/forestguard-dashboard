@@ -1,0 +1,19 @@
+{
+  "deduplicationId": "ed7bfbdb-bd0d-4cf8-9afd-b1210ddd9b49",
+  "time": "2026-12-12T14:34:00Z",
+  "deviceInfo": {
+    "applicationName": "IoTCourse-26-27",
+    "deviceName": "IoT-G4",
+    "devEui": "0000000000000001"
+  },
+  "fPort": 42,
+  "data": "RkcBAAAAAAAAAAAAAFo=",
+  "rxInfo": [
+    { "gatewayId": "0000000000000002", "rssi": -94, "snr": 4.5 },
+    { "gatewayId": "0000000000000003", "rssi": -107, "snr": -2.2 }
+  ],
+  "txInfo": {
+    "frequency": 868300000,
+    "modulation": { "lora": { "bandwidth": 125000, "spreadingFactor": 7 } }
+  }
+}

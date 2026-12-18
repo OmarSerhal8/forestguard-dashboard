@@ -1,0 +1,37 @@
+<div #mapWrapper class="map-window" [class.large-map]="expanded()">
+  <div #viewport class="map-viewport" [class.dragging]="dragging()" tabindex="0"
+    role="region" aria-label="Interactive forest terrain" aria-describedby="map-navigation-help"
+    (keydown)="onKey($event)" (dblclick)="doubleClick($event)"
+    (pointerdown)="pointerDown($event)" (pointermove)="pointerMove($event)"
+    (pointerup)="endPointer($event)" (pointercancel)="endPointer($event)" (lostpointercapture)="endPointer($event)">
+    <div class="map-layer" [style.width.px]="scene().width" [style.height.px]="scene().height"
+      [style.transform]="'translate3d(' + scene().left + 'px,' + scene().top + 'px,0)'">
+      <img class="relief" src="assets/relief-liban.webp" alt="" draggable="false" />
+      <span class="sea-label">MEDITERRANEAN<br>SEA</span>
+      @for (city of landmarks; track city.label) {
+        <span class="landmark" [style.left.%]="city.x" [style.top.%]="city.y"><i></i>{{ city.label }}</span>
+      }
+      @for (zone of zones(); track zone.id) {
+        <button class="marker" [class.chosen]="selected().id === zone.id" [class.label-left]="labelLeft(zone)"
+          [attr.data-tone]="zone.status" [style.left.%]="zone.x" [style.top.%]="zone.y"
+          [attr.aria-label]="zone.name + ', ' + labels[zone.status]" [attr.aria-pressed]="selected().id === zone.id"
+          type="button" (focus)="reveal(zone)" (click)="zoneSelect.emit(zone.id)">
+          <span class="pin"><lucide-icon [img]="zone.status === 'offline' ? icons.WifiOff : (zone.status === 'watch' ? icons.AudioLines : icons.TreePine)" [size]="15" /></span>
+          <span class="pin-label">{{ zone.short }}</span>
+        </button>
+      }
+    </div>
+  </div>
+  <div class="map-tools" role="group" aria-label="Map controls">
+    <button type="button" aria-label="Zoom in" title="Zoom in" [disabled]="camera().zoom >= maxZoom" (click)="zoomBy(1.25)"><lucide-icon [img]="icons.Plus" [size]="17" /></button>
+    <button type="button" aria-label="Zoom out" title="Zoom out" [disabled]="camera().zoom <= minZoom" (click)="zoomBy(0.8)"><lucide-icon [img]="icons.Minus" [size]="17" /></button>
+    <button type="button" aria-label="Center selected zone" title="Center selected zone" (click)="centerSelected()"><lucide-icon [img]="icons.Crosshair" [size]="17" /></button>
+    <button type="button" aria-label="Reset map view" title="Reset map view" (click)="reset()"><lucide-icon [img]="icons.House" [size]="16" /></button>
+  </div>
+  <div class="map-hint" id="map-navigation-help">
+    <span class="map-drag-hint">Drag to pan</span><span class="map-touch-hint">Drag or pinch</span>
+    <span class="sr-only">Focus the map and use arrow keys to pan, plus and minus to zoom, or Home to reset. Select a marker or a zone from the zone list.</span>
+    <span class="map-zoom" aria-label="Map zoom" aria-live="off">{{ zoomPercent() }}%</span>
+  </div>
+  <a class="map-credit" href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener noreferrer">Terrain · Mapzen / USGS</a>
+</div>
