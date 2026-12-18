@@ -264,7 +264,14 @@
               <tbody>
                 @for (frame of frames(); track frame.id) {
                   <tr>
-                    <td><strong>{{ frame.type === 'link_test' ? 'Link test' : 'Simulated alert' }}</strong><small>{{ frame.time ? formatUplinkTime(frame.time) : 'Time unavailable' }} · Run {{ frame.runId }} · Seq {{ frame.sequence }}</small></td>
+                    <td><strong>{{ frame.type === 'link_test' ? 'Link test' : 'Simulated alert' }}</strong>
+                      @if (frame.protocolVersion === 2) {
+                        <small>SIMULATED · Chainsaw score {{ frame.confidence }}%</small>
+                        <small>{{ frame.time ? formatUplinkTime(frame.time) : 'Time unavailable' }} · Event <span class="mono">{{ frame.eventId }}</span></small>
+                      } @else {
+                        <small>{{ frame.time ? formatUplinkTime(frame.time) : 'Time unavailable' }} · Run {{ frame.runId }} · Seq {{ frame.sequence }}</small>
+                      }
+                    </td>
                     <td><span class="status" [attr.data-tone]="frame.source === 'Webhook' ? 'normal' : 'info'">{{ frame.source }}</span></td>
                     <td>{{ frame.frequency !== null ? frame.frequency / 1000000 + ' MHz' : '—' }} @if (frame.sf !== null) { <small>SF{{ frame.sf }} @if (frame.bandwidth !== null) { · {{ frame.bandwidth / 1000 }} kHz }</small> }</td>
                     <td>

@@ -53,13 +53,18 @@ function send(response, code, body) {
 
 async function save(frame) {
   const update = writeQueue.then(async () => {
-    if (uplinks.some(item => item.id === frame.id)) return;
+    const previous = uplinks.find(item => item.id === frame.id);
+    if (previous) {
+      if (frame.protocolVersion === 2 && previous.confidence !== frame.confidence) return 'conflict';
+      return 'duplicate';
+    }
     const next = [frame, ...uplinks].sort((a, b) => (b.time ?? '').localeCompare(a.time ?? '')).slice(0, 500);
     await mkdir(dirname(dataFile), { recursive: true });
     const temp = dataFile + '.tmp';
     await writeFile(temp, JSON.stringify(next), { mode: 0o600 });
     await rename(temp, dataFile);
     uplinks = next;
+    return 'stored';
   });
   writeQueue = update.catch(() => {});
   return update;
@@ -100,7 +105,9 @@ async function ingest(request, response, url) {
   } catch (error) {
     return send(response, 422, { error: error.message });
   }
-  await save(frame);
+  if (await save(frame) === 'conflict') {
+    return send(response, 409, { error: 'Conflicting content for the same v2 event ID.' });
+  }
   response.writeHead(204).end();
 }
 

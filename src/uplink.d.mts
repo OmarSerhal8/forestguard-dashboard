@@ -8,8 +8,12 @@ export interface Uplink {
   id: string;
   time: string | null;
   type: 'link_test' | 'simulated_alert';
-  sequence: number;
-  runId: number;
+  sequence?: number;
+  runId?: number;
+  protocolVersion?: 2;
+  eventId?: string;
+  eventSource?: 'SIMULATED';
+  confidence?: number;
   frequency: number | null;
   sf: number | null;
   bandwidth: number | null;

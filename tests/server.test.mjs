@@ -115,6 +115,30 @@ test('webhook rejects malformed requests, deduplicates concurrent deliveries and
   }
 });
 
+test('v2 retries with new uplink IDs persist once and conflicting confidence is rejected', { timeout: 15000 }, async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'forestguard-v2-test-'));
+  t.after(() => rm(dir, { recursive: true }));
+  const service = await start(join(dir, 'store.json'), true);
+  const bytes = Buffer.from('46470201015f000000000000007d', 'hex');
+  const post = async (data, deduplicationId) => service.get('/api/chirpstack?event=up', {
+    method: 'POST', headers: { 'X-ForestGuard-Token': token, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...fixture, deduplicationId, data: data.toString('base64'), rxInfo: [] }),
+  });
+  try {
+    assert.equal((await post(bytes, 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')).status, 204);
+    assert.equal((await post(bytes, 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb')).status, 204);
+    const changed = Buffer.from(bytes); changed[5] = 94;
+    assert.equal((await post(changed, 'cccccccc-cccc-cccc-cccc-cccccccccccc')).status, 409);
+    const { uplinks } = await (await service.get('/api/uplinks')).json();
+    assert.equal(uplinks.length, 1);
+    assert.equal(uplinks[0].eventId, '000000000000007d');
+    assert.equal(uplinks[0].confidence, 95);
+    assert.equal(uplinks[0].eventSource, 'SIMULATED');
+  } finally {
+    await service.stop();
+  }
+});
+
 test('the Windows launcher can use a free port while another dashboard is open', { timeout: 10000 }, async () => {
   const occupied = createServer();
   occupied.listen(0, '127.0.0.1');

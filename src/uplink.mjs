@@ -32,6 +32,8 @@ export function normalizeUplink(input) {
   }
 
   const payload = decodeForestGuard(event);
+  const deviceEui = eventDeviceEui(input);
+  if (payload.protocolVersion === 2 && !deviceEui) throw new Error('Missing v2 device EUI.');
   const radio = event.txInfo?.modulation?.lora ?? event.txInfo?.loRaModulationInfo ?? event.txInfo?.dr;
   const bandwidth = numeric(radio?.bandwidth);
   const receivers = rawReceivers.flatMap(row => {
@@ -43,11 +45,13 @@ export function normalizeUplink(input) {
     : null;
   const legacyId = rawReceivers.find(row => /^[A-Za-z0-9+/]{22}==$/.test(row?.uplinkID))?.uplinkID;
   return {
-    id: deduplicationId ?? legacyId ?? [time, numeric(event.fCnt), payload.runId, payload.sequence, payload.uptime].join('-'),
+    id: payload.protocolVersion === 2 ? `v2:${deviceEui}:${payload.eventId}` :
+      deduplicationId ?? legacyId ?? [time, numeric(event.fCnt), payload.runId, payload.sequence, payload.uptime].join('-'),
     time: time === undefined ? null : new Date(time).toISOString(),
     type: payload.type,
-    sequence: payload.sequence,
-    runId: payload.runId,
+    ...(payload.protocolVersion === 2 ? {
+      protocolVersion: 2, eventId: payload.eventId, eventSource: 'SIMULATED', confidence: payload.confidence
+    } : { sequence: payload.sequence, runId: payload.runId }),
     frequency: numeric(event.txInfo?.frequency),
     sf: numeric(radio?.spreadingFactor ?? radio?.spreadFactor),
     bandwidth: legacy && bandwidth !== null && bandwidth < 1000 ? bandwidth * 1000 : bandwidth,
@@ -63,10 +67,19 @@ function decodeForestGuard(event) {
     } catch {
       throw new Error('Invalid Base64 payload.');
     }
-    if (bytes.length !== 14 || bytes[0] !== 70 || bytes[1] !== 71 || bytes[2] !== 1 || bytes[3] > 1) {
+    if (bytes.length !== 14 || bytes[0] !== 70 || bytes[1] !== 71) {
       throw new Error('Unrecognized ForestGuard signature or version.');
     }
     const data = new DataView(bytes.buffer);
+    if (bytes[2] === 2) {
+      if (bytes[3] !== 1 || bytes[4] !== 1 || bytes[5] > 100) {
+        throw new Error('Invalid v2 chainsaw event; only simulated input is enabled.');
+      }
+      const eventId = data.getBigUint64(6).toString(16).padStart(16, '0');
+      if (eventId === '0000000000000000') throw new Error('Invalid v2 event ID.');
+      return { protocolVersion: 2, type: 'simulated_alert', eventId, confidence: bytes[5] };
+    }
+    if (bytes[2] !== 1 || bytes[3] > 1) throw new Error('Unrecognized ForestGuard signature or version.');
     return { type: bytes[3] === 1 ? 'simulated_alert' : 'link_test', sequence: data.getUint16(4), runId: data.getUint32(6), uptime: data.getUint32(10) };
   }
   let object = event.object;
@@ -78,7 +91,7 @@ function decodeForestGuard(event) {
       ['link_test', 'simulated_alert'].includes(object.type) && uint(object.sequence, 65535) && uint(object.run_id, 4294967295)) {
     return { type: object.type, sequence: object.sequence, runId: object.run_id, uptime: numeric(object.uptime_s) };
   }
-  throw new Error('Missing or unrecognized ForestGuard v1 payload.');
+  throw new Error('Missing or unrecognized ForestGuard payload.');
 }
 
 function numeric(value) {
@@ -107,8 +120,12 @@ function metric(value) {
 export function isStoredUplink(row) {
   return typeof row?.id === 'string' && row.id.length > 0 &&
     (row.time === null || Number.isFinite(parseTimestamp(row.time))) &&
-    ['link_test', 'simulated_alert'].includes(row.type) &&
-    uint(row.sequence, 65535) && uint(row.runId, 4294967295) &&
+    (row.protocolVersion === 2 ?
+      row.type === 'simulated_alert' && row.eventSource === 'SIMULATED' && uint(row.confidence, 100) &&
+      /^[0-9a-f]{16}$/.test(row.eventId) && row.eventId !== '0000000000000000' &&
+      /^v2:[0-9a-f]{16}:[0-9a-f]{16}$/.test(row.id) && row.id.endsWith(':' + row.eventId) :
+      row.protocolVersion == null && ['link_test', 'simulated_alert'].includes(row.type) &&
+      uint(row.sequence, 65535) && uint(row.runId, 4294967295)) &&
     metric(row.frequency) && metric(row.sf) && metric(row.bandwidth) &&
     Array.isArray(row.receivers) && row.receivers.every(receiver =>
       typeof receiver?.gatewayId === 'string' && /^[0-9a-f]{16}$/i.test(receiver.gatewayId) &&

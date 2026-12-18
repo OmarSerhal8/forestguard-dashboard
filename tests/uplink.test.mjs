@@ -42,6 +42,25 @@ test('unsigned ForestGuard binary fields preserve max values and alert type', ()
   assert.equal(row.sequence, 65535);
 });
 
+test('v2 simulated chainsaw events preserve 64-bit IDs and confidence across retries', () => {
+  const data = Buffer.alloc(14);
+  data.set([70, 71, 2, 1, 1, 95]);
+  data.writeBigUInt64BE(0xffffffffffffffffn, 6);
+  const raw = { ...v4, data: data.toString('base64'), rxInfo: [] };
+  const row = normalizeUplink(raw);
+  assert.equal(row.id, 'v2:0000000000000001:ffffffffffffffff');
+  assert.equal(row.eventId, 'ffffffffffffffff');
+  assert.equal(row.eventSource, 'SIMULATED');
+  assert.equal(row.confidence, 95);
+  assert.ok(isStoredUplink(row));
+  assert.equal(normalizeUplink({ ...raw, deduplicationId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' }).id, row.id);
+  for (const [index, value] of [[3, 2], [4, 2], [5, 101]]) {
+    const invalid = Buffer.from(data); invalid[index] = value;
+    assert.throws(() => normalizeUplink({ ...raw, data: invalid.toString('base64') }));
+  }
+  assert.throws(() => normalizeUplink({ ...raw, deviceInfo: { ...raw.deviceInfo, devEui: '' } }));
+});
+
 test('the codec object is accepted when raw payload is absent', () => {
   const object = { project: 'ForestGuard', schema: 1, simulated: true, type: 'simulated_alert', sequence: 8, run_id: 20 };
   assert.equal(normalizeUplink({ ...v4, data: undefined, object }).sequence, 8);

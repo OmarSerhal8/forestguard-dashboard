@@ -42,6 +42,31 @@ With supported Node.js installed, run `npm ci` and `npm run build`. Use `npm sta
 
 Run `npm test` against the included build to repeat the map geometry, codec and local HTTP tests. The tests use synthetic events and temporary files. `TEST_RESULTS.md` records the checks run on this release.
 
+### Proposed v2 simulated integration
+
+The `integration-v2-simulated` branch accepts the proposed 14-byte ForestGuard v2 chainsaw payload on port 42 with source `SIMULATED`, confidence 0–100 and a 64-bit event ID. The existing v1 decoder remains supported. The LoRaWAN log shows the simulation label, score and event ID. The receiver and radio metadata remain empty for the local mock.
+
+To exercise the contract locally, build the dashboard and start an isolated server from PowerShell:
+
+```powershell
+$env:FG_PORT = '4218'
+$env:FG_DATA_FILE = 'data/simulated-uplinks.json'
+$env:FG_DEVICE_EUI = '0000000000000001'
+$env:FG_ESIB_GATEWAY_ID = ''
+$env:FG_WEBHOOK_TOKEN = 'synthetic-local-bench-only-token'
+npm start
+```
+
+In another PowerShell terminal, run the Python standard-library simulator and replay its first event:
+
+```powershell
+$env:FG_WEBHOOK_TOKEN = 'synthetic-local-bench-only-token'
+python tools/simulate_event.py --db data/simulator.sqlite3 --endpoint http://127.0.0.1:4218 --confidence 95
+python tools/simulate_event.py --db data/simulator.sqlite3 --endpoint http://127.0.0.1:4218 --replay 0000000000000001
+```
+
+Open `http://127.0.0.1:4218` and select **LoRaWAN network**. The replay should leave one matching event. The simulator durably allocates its ID in a local SQLite database before dispatch. The mock converts a serial frame to a fictional ChirpStack uplink and verifies the persisted dashboard API record. The existing backend still uses a bounded JSON store. Hardware serial, the production database and application receipt, the radio path, ESIB reception and real inference integration remain pending.
+
 To repeat the optional browser suite, use a terminal in this folder and run `npm install --no-save playwright`. Start this release and run `npm run test:browser` in a second terminal with Chrome installed. Set `FG_BROWSER_CHANNEL=msedge` for Edge, and set `FORESTGUARD_QA_URL` to the address printed by the launcher if it uses a different port. The browser checks write screenshots and scenario results to `qa-output/`.
 
 ## Source notes
