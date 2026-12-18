@@ -34,7 +34,7 @@ From Windows, replacing 0 with the actual input index:
 pwsh -File tools/Start-ForestGuard-Local.ps1 -Mic -Device 0
 ```
 
-The mic’s raw audio stays on the Pi. The monitor prints capture levels and one-second chainsaw scores. An alert requires at least five positive predictions in the latest ten one-second predictions at threshold 0.75; positive predictions may be intermittent. It records the alert timestamp, actual score and source. The rule rearms when the qualifying window falls below five positives. Stop with Ctrl+C.
+The mic’s raw audio stays on the Pi. The monitor prints capture levels and one-second chainsaw scores. The demo rule requires at least three positive predictions in the latest five one-second predictions at threshold 0.75; positive predictions may be intermittent. With the model's three-second first window, the earliest alert is seven seconds after startup. It records the alert timestamp, highest positive score, vote count and source. The rule rearms after three consecutive negative predictions. Stop with Ctrl+C. The previous 5-of-10 rule took twelve seconds on the three reference chainsaw WAVs; 3-of-5 took seven seconds, and neither rule alerted on the two reference background WAVs. This comparison is a small replay check, not a field accuracy estimate.
 
 If the input appears unavailable after an interrupted SSH session, check for a stale detector process holding the capture device before restarting. The prior test confirmed that stopping the stale monitor restored input availability.
 

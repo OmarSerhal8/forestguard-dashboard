@@ -16,7 +16,7 @@ import { DAY_MS, periodBucket } from './period.mjs';
 
 type View = 'overview' | 'map' | 'alerts' | 'sensors' | 'network';
 type Period = 1 | 3 | 7;
-type DetectorAlert = { id: string; deviceId: string; time: string; score: number; source: 'WAV replay' | 'Microphone' };
+type DetectorAlert = { id: string; deviceId: string; time: string; score: number; source: 'WAV replay' | 'Microphone'; windowSize?: number; positiveCount?: number };
 const mockOffsets = [[0, 0], [.009, .012], [-.008, .013], [.012, -.01]];
 
 @Component({

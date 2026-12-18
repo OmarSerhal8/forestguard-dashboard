@@ -189,7 +189,7 @@
           <thead><tr><th>Device</th><th>Detection</th><th>Chainsaw score</th><th>Source</th><th>Time · Beirut</th></tr></thead>
           <tbody>
             @for (event of detectorAlerts(); track event.id) {
-              <tr><td>{{ event.deviceId }}</td><td>Possible chainsaw · 10 s window</td><td>{{ scorePercent(event.score) }}%</td><td>{{ event.source }}</td><td>{{ formatUplinkTime(event.time) }}</td></tr>
+              <tr><td>{{ event.deviceId }}</td><td>Possible chainsaw · {{ event.windowSize ? event.positiveCount + '/' + event.windowSize + ' detections' : '10 s window' }}</td><td>{{ scorePercent(event.score) }}%</td><td>{{ event.source }}</td><td>{{ formatUplinkTime(event.time) }}</td></tr>
             } @empty {
               <tr><td colspan="5" class="empty">{{ detectorStatus() || 'Waiting for a sustained detection from the Pi.' }}</td></tr>
             }

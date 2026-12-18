@@ -83,13 +83,16 @@ async function ingestBenchAlert(request, response) {
   if (typeof alert?.id !== 'string' || !/^[0-9a-f]{32}$/.test(alert.id) || alert.deviceId !== 'FG-01' ||
       !['WAV replay', 'Microphone'].includes(alert.source) || typeof alert.time !== 'string' ||
       !Number.isFinite(Date.parse(alert.time)) || !Number.isFinite(alert.score) ||
-      alert.score < 0.75 || alert.score > 1 || !Number.isInteger(alert.windowEnd) || alert.windowEnd < 12) {
+      alert.score < 0.75 || alert.score > 1 || !Number.isInteger(alert.windowEnd) ||
+      (alert.windowSize === 5 ?
+        alert.windowEnd < 7 || !Number.isInteger(alert.positiveCount) || alert.positiveCount < 3 || alert.positiveCount > 5 :
+        alert.windowSize !== undefined || alert.windowEnd < 12)) {
     return send(response, 422, { error: 'Invalid detector event.' });
   }
-  const { id, deviceId, source, time, score, windowEnd } = alert;
+  const { id, deviceId, source, time, score, windowEnd, windowSize, positiveCount } = alert;
   const saved = benchQueue.then(async () => {
     if (benchAlerts.some(row => row.id === id)) return;
-    const next = [{ id, deviceId, source, time, score, windowEnd }, ...benchAlerts].slice(0, 100);
+    const next = [{ id, deviceId, source, time, score, windowEnd, windowSize, positiveCount }, ...benchAlerts].slice(0, 100);
     await mkdir(dirname(benchFile), { recursive: true });
     await writeFile(benchFile + '.tmp', JSON.stringify(next), { mode: 0o600 });
     await rename(benchFile + '.tmp', benchFile);

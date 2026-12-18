@@ -9,31 +9,36 @@ from uuid import uuid4
 
 
 THRESHOLD = 0.75
-REQUIRED_SECONDS = 10
-REQUIRED_POSITIVES = 5
+REQUIRED_SECONDS = 5
+REQUIRED_POSITIVES = 3
+REARM_NEGATIVES = 3
 
 
 def sustained_events(rows):
     previous = None
     window = deque(maxlen=REQUIRED_SECONDS)
     emitted = False
+    negatives = 0
     for row in rows:
         end = row["window_end_s"]
         if previous is not None and end - previous != 1:
             window.clear()
             emitted = False
+            negatives = 0
         previous = end
         score = row["score"]
         window.append(score if THRESHOLD <= score <= 1 else None)
+        negatives = negatives + 1 if window[-1] is None else 0
         positives = [value for value in window if value is not None]
         qualified = len(window) == REQUIRED_SECONDS and len(positives) >= REQUIRED_POSITIVES
-        if not qualified:
+        if negatives >= REARM_NEGATIVES:
             emitted = False
         if qualified and not emitted:
             emitted = True
             yield {"id": uuid4().hex, "deviceId": "FG-01",
                    "time": datetime.now(timezone.utc).isoformat(), "score": max(positives),
-                   "windowEnd": end}
+                   "windowEnd": end, "windowSize": REQUIRED_SECONDS,
+                   "positiveCount": len(positives)}
 
 
 def main():
