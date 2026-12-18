@@ -184,6 +184,19 @@
 
     @if (view() === 'alerts') {
       <section class="card">
+        <div class="card-heading"><div><h2>Local detector alerts</h2><p>FG-01 · Raspberry Pi · Wi-Fi</p></div></div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Device</th><th>Detection</th><th>Chainsaw score</th><th>Source</th><th>Time · Beirut</th></tr></thead>
+          <tbody>
+            @for (event of detectorAlerts(); track event.id) {
+              <tr><td>{{ event.deviceId }}</td><td>Possible chainsaw · 10 s window</td><td>{{ scorePercent(event.score) }}%</td><td>{{ event.source }}</td><td>{{ formatUplinkTime(event.time) }}</td></tr>
+            } @empty {
+              <tr><td colspan="5" class="empty">{{ detectorStatus() || 'Waiting for a sustained detection from the Pi.' }}</td></tr>
+            }
+          </tbody>
+        </table></div>
+      </section>
+      <section class="card">
         <div class="card-heading log-header">
           <div><h2>Detection log</h2><p>Acoustic classifications for review</p></div>
           <div class="filters">
@@ -216,6 +229,17 @@
 
     @if (view() === 'sensors') {
       <section class="card">
+        <div class="card-heading"><div><h2>Device details</h2><p>Illustrative GPS coordinates</p></div>
+          <label class="select-control"><select aria-label="Select device" [value]="selectedSensor()" (change)="selectedSensor.set($any($event.target).value)">
+            @for (sensor of deviceLocations; track sensor.id) { <option [value]="sensor.id">{{ sensor.id }}</option> }
+          </select></label>
+        </div>
+        <div class="table-wrap"><table><thead><tr><th>Device</th><th>Zone</th><th>Mock latitude</th><th>Mock longitude</th><th>Setup</th></tr></thead>
+          <tbody><tr><td>{{ selectedDevice().id }}</td><td>{{ sku(selectedDevice().zoneId)?.name }}</td><td>{{ selectedDevice().lat }}</td><td>{{ selectedDevice().lon }}</td>
+            <td>{{ selectedDevice().id === 'FG-01' ? 'Raspberry Pi · Arduino USB · local dashboard' : 'Mock device' }}</td></tr></tbody>
+        </table></div>
+      </section>
+      <section class="card">
         <div class="card-heading"><div><h2>Field sensor fleet</h2><p>{{ online() }} of {{ filteredSensors().length }} simulated sensors online</p></div>
           <span class="status" data-tone="normal">Demo fleet</span>
         </div>
@@ -224,7 +248,7 @@
             <thead><tr><th scope="col">Sensor</th><th scope="col">Zone</th><th scope="col">Status</th><th scope="col">Battery</th><th scope="col">RSSI</th><th scope="col">SNR</th><th scope="col">SF</th><th scope="col">Last uplink</th></tr></thead>
             <tbody>
               @for (sensor of filteredSensors(); track sensor.id) {
-                <tr><td><strong class="mono">{{ sensor.id }}</strong></td><td>{{ sku(sensor.zoneId)?.short }}</td>
+                <tr><td><button type="button" class="text-button mono" (click)="selectedSensor.set(sensor.id)">{{ sensor.id }}</button></td><td>{{ sku(sensor.zoneId)?.short }}</td>
                   <td><span class="status" [attr.data-tone]="sensor.online ? 'normal' : 'offline'">{{ sensor.online ? 'Online' : 'Offline' }}</span></td>
                   <td><div class="battery"><meter min="0" max="100" low="25" optimum="100" [value]="sensor.battery">{{ sensor.battery }}%</meter>{{ sensor.battery }}%</div></td>
                   <td>{{ sensor.rssi }} dBm</td><td>{{ sensor.snr }} dB</td><td>SF{{ sensor.sf }}</td><td>{{ sensor.minutesAgo }} min ago</td>

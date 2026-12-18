@@ -32,6 +32,17 @@ const contentTypes = {
 
 const sha = value => createHash('sha256').update(value).digest();
 const expectedToken = secret ? sha(secret) : null;
+const benchFile = process.env.FG_BENCH_FILE ? resolve(process.env.FG_BENCH_FILE) : null;
+let benchAlerts = [];
+if (benchFile) {
+  try {
+    benchAlerts = JSON.parse(await readFile(benchFile, 'utf8'));
+    if (!Array.isArray(benchAlerts)) throw new Error('Invalid local detector alert store');
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+}
+let benchQueue = Promise.resolve();
 const localOrigin = 'http://127.0.0.1';
 const autoPort = process.argv.includes('--auto-port');
 let portFallbackUsed = false;
@@ -49,6 +60,44 @@ let writeQueue = Promise.resolve();
 function send(response, code, body) {
   response.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   response.end(JSON.stringify(body));
+}
+
+async function ingestBenchAlert(request, response) {
+  const candidate = request.headers['x-forestguard-token'];
+  if (!expectedToken || typeof candidate !== 'string' || !timingSafeEqual(sha(candidate), expectedToken)) {
+    return send(response, 401, { error: 'Invalid detector token.' });
+  }
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request.iterator({ destroyOnReturn: false })) {
+    size += chunk.length;
+    if (size > 2048) {
+      response.setHeader('Connection', 'close');
+      return send(response, 413, { error: 'Detector event too large.' });
+    }
+    chunks.push(chunk);
+  }
+  let alert;
+  try { alert = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+  catch { return send(response, 400, { error: 'Invalid JSON.' }); }
+  if (typeof alert?.id !== 'string' || !/^[0-9a-f]{32}$/.test(alert.id) || alert.deviceId !== 'FG-01' ||
+      !['WAV replay', 'Microphone'].includes(alert.source) || typeof alert.time !== 'string' ||
+      !Number.isFinite(Date.parse(alert.time)) || !Number.isFinite(alert.score) ||
+      alert.score < 0.75 || alert.score > 1 || !Number.isInteger(alert.windowEnd) || alert.windowEnd < 12) {
+    return send(response, 422, { error: 'Invalid detector event.' });
+  }
+  const { id, deviceId, source, time, score, windowEnd } = alert;
+  const saved = benchQueue.then(async () => {
+    if (benchAlerts.some(row => row.id === id)) return;
+    const next = [{ id, deviceId, source, time, score, windowEnd }, ...benchAlerts].slice(0, 100);
+    await mkdir(dirname(benchFile), { recursive: true });
+    await writeFile(benchFile + '.tmp', JSON.stringify(next), { mode: 0o600 });
+    await rename(benchFile + '.tmp', benchFile);
+    benchAlerts = next;
+  });
+  benchQueue = saved.catch(() => {});
+  await saved;
+  return response.writeHead(204).end();
 }
 
 async function save(frame) {
@@ -115,6 +164,12 @@ const server = createServer(async (request, response) => {
   response.setHeader('X-Content-Type-Options', 'nosniff');
   try {
     const url = new URL(request.url, localOrigin);
+    if (url.pathname === '/api/detector-alerts' && request.method === 'GET') {
+      return send(response, 200, { alerts: benchAlerts });
+    }
+    if (benchFile && url.pathname === '/api/detector-alerts' && request.method === 'POST') {
+      return await ingestBenchAlert(request, response);
+    }
     if (url.pathname === '/api/uplinks' && request.method === 'GET') {
       return send(response, 200, { uplinks, esibGatewayId, ingestionEnabled: Boolean(expectedToken) });
     }

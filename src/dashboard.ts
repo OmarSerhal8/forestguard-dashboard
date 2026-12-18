@@ -16,6 +16,8 @@ import { DAY_MS, periodBucket } from './period.mjs';
 
 type View = 'overview' | 'map' | 'alerts' | 'sensors' | 'network';
 type Period = 1 | 3 | 7;
+type DetectorAlert = { id: string; deviceId: string; time: string; score: number; source: 'WAV replay' | 'Microphone' };
+const mockOffsets = [[0, 0], [.009, .012], [-.008, .013], [.012, -.01]];
 
 @Component({
   selector: 'forestguard-app',
@@ -54,6 +56,15 @@ export class Dashboard implements OnInit, OnDestroy {
   readonly networkInfo = signal('');
   readonly notice = signal('');
   readonly activeAlert = signal<string | null>(null);
+  readonly selectedSensor = signal('FG-01');
+  readonly detectorAlerts = signal<DetectorAlert[]>([]);
+  readonly detectorStatus = signal('Checking local detector…');
+  readonly deviceLocations = sensors.map((sensor, index) => {
+    const zone = zones.find(item => item.id === sensor.zoneId)!;
+    const [lat, lon] = mockOffsets[index % mockOffsets.length];
+    return { ...sensor, lat: (zone.lat + lat).toFixed(4), lon: (zone.lon + lon).toFixed(4) };
+  });
+  readonly selectedDevice = computed(() => this.deviceLocations.find(sensor => sensor.id === this.selectedSensor())!);
 
   readonly alerts = computed(() => demoAlerts.map(alert => ({ ...alert, status: this.updates()[alert.id] ?? alert.status })));
   readonly scopedAlerts = computed(() => this.alerts().filter(alert =>
@@ -105,6 +116,7 @@ export class Dashboard implements OnInit, OnDestroy {
   });
   private noticeTimer?: ReturnType<typeof setTimeout>;
   private poll?: ReturnType<typeof setInterval>;
+  private detectorPoll?: ReturnType<typeof setInterval>;
 
   ngOnInit() {
     const page = location.hash.slice(1);
@@ -112,13 +124,30 @@ export class Dashboard implements OnInit, OnDestroy {
     addEventListener('hashchange', this.syncView);
     void this.refreshNetwork();
     this.poll = setInterval(() => void this.refreshNetwork(), 15000);
+    void this.refreshDetector();
+    this.detectorPoll = setInterval(() => void this.refreshDetector(), 3000);
   }
 
   ngOnDestroy() {
     removeEventListener('hashchange', this.syncView);
     clearTimeout(this.noticeTimer);
     clearInterval(this.poll);
+    clearInterval(this.detectorPoll);
   }
+
+  async refreshDetector() {
+    try {
+      const response = await fetch('./api/detector-alerts', { cache: 'no-store', signal: AbortSignal.timeout(2500) });
+      if (!response.ok) throw new Error();
+      const { alerts } = await response.json();
+      this.detectorAlerts.set(alerts);
+      this.detectorStatus.set('');
+    } catch {
+      this.detectorStatus.set('Local detector feed unavailable');
+    }
+  }
+
+  scorePercent(score: number) { return (score * 100).toFixed(1); }
 
   private readonly syncView = () => {
     const page = location.hash.slice(1);
