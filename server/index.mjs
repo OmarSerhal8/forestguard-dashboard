@@ -85,14 +85,26 @@ async function ingestBenchAlert(request, response) {
       !Number.isFinite(Date.parse(alert.time)) || !Number.isFinite(alert.score) ||
       alert.score < 0.75 || alert.score > 1 || !Number.isInteger(alert.windowEnd) ||
       (alert.windowSize === 5 ?
-        alert.windowEnd < 7 || !Number.isInteger(alert.positiveCount) || alert.positiveCount < 3 || alert.positiveCount > 5 :
+        alert.windowEnd < 7 || !Number.isInteger(alert.positiveCount) ||
+        alert.positiveCount < (alert.status && alert.status !== 'STARTED' ? 0 : 3) || alert.positiveCount > 5 :
         alert.windowSize !== undefined || alert.windowEnd < 12)) {
     return send(response, 422, { error: 'Invalid detector event.' });
   }
-  const { id, deviceId, source, time, score, windowEnd, windowSize, positiveCount } = alert;
+  const { id, deviceId, source, time, score, windowEnd, windowSize, positiveCount, status, updatedAt, durationSeconds } = alert;
+  if (status !== undefined && (windowSize !== 5 || !['STARTED', 'ONGOING', 'ENDED', 'INTERRUPTED'].includes(status) ||
+      typeof updatedAt !== 'string' || !Number.isFinite(Date.parse(updatedAt)) ||
+      !Number.isInteger(durationSeconds) || durationSeconds < 0 ||
+      (status === 'STARTED' && durationSeconds !== 0))) {
+    return send(response, 422, { error: 'Invalid incident update.' });
+  }
   const saved = benchQueue.then(async () => {
-    if (benchAlerts.some(row => row.id === id)) return;
-    const next = [{ id, deviceId, source, time, score, windowEnd, windowSize, positiveCount }, ...benchAlerts].slice(0, 100);
+    const previous = benchAlerts.find(row => row.id === id);
+    if (previous && (!status || !previous.status || previous.source !== source || previous.time !== time ||
+        ['ENDED', 'INTERRUPTED'].includes(previous.status) || windowEnd <= previous.windowEnd ||
+        durationSeconds < previous.durationSeconds || status === 'STARTED')) return;
+    if (!previous && status && status !== 'STARTED') return;
+    const next = [{ id, deviceId, source, time, score, windowEnd, windowSize, positiveCount, status, updatedAt, durationSeconds },
+      ...benchAlerts.filter(row => row.id !== id)].slice(0, 100);
     await mkdir(dirname(benchFile), { recursive: true });
     await writeFile(benchFile + '.tmp', JSON.stringify(next), { mode: 0o600 });
     await rename(benchFile + '.tmp', benchFile);

@@ -11,19 +11,30 @@ from uuid import uuid4
 THRESHOLD = 0.75
 REQUIRED_SECONDS = 5
 REQUIRED_POSITIVES = 3
-REARM_NEGATIVES = 3
+END_NEGATIVES = 30
+UPDATE_SECONDS = 300
 
 
 def sustained_events(rows):
     previous = None
     window = deque(maxlen=REQUIRED_SECONDS)
-    emitted = False
+    incident = None
+    last_update = None
+    peak = 0.0
     negatives = 0
+
+    def event(status, end, count):
+        return {**incident, "status": status, "updatedAt": datetime.now(timezone.utc).isoformat(),
+                "score": peak, "windowEnd": int(end), "windowSize": REQUIRED_SECONDS,
+                "positiveCount": count, "durationSeconds": int(end - incident_start)}
+
     for row in rows:
         end = row["window_end_s"]
         if previous is not None and end - previous != 1:
+            if incident:
+                yield event("INTERRUPTED", previous, sum(value is not None for value in window))
+            incident = None
             window.clear()
-            emitted = False
             negatives = 0
         previous = end
         score = row["score"]
@@ -31,14 +42,24 @@ def sustained_events(rows):
         negatives = negatives + 1 if window[-1] is None else 0
         positives = [value for value in window if value is not None]
         qualified = len(window) == REQUIRED_SECONDS and len(positives) >= REQUIRED_POSITIVES
-        if negatives >= REARM_NEGATIVES:
-            emitted = False
-        if qualified and not emitted:
-            emitted = True
-            yield {"id": uuid4().hex, "deviceId": "FG-01",
-                   "time": datetime.now(timezone.utc).isoformat(), "score": max(positives),
-                   "windowEnd": end, "windowSize": REQUIRED_SECONDS,
-                   "positiveCount": len(positives)}
+        if not incident and qualified:
+            incident = {"id": uuid4().hex, "deviceId": "FG-01",
+                        "time": datetime.now(timezone.utc).isoformat()}
+            incident_start = last_update = end
+            peak = max(positives)
+            yield event("STARTED", end, len(positives))
+        elif incident:
+            if positives:
+                peak = max(peak, max(positives))
+            if negatives >= END_NEGATIVES:
+                yield event("ENDED", end, len(positives))
+                incident = None
+                window.clear()
+            elif end - last_update >= UPDATE_SECONDS:
+                last_update = end
+                yield event("ONGOING", end, len(positives))
+    if incident:
+        yield event("INTERRUPTED", previous, sum(value is not None for value in window))
 
 
 def main():

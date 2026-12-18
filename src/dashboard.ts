@@ -16,7 +16,7 @@ import { DAY_MS, periodBucket } from './period.mjs';
 
 type View = 'overview' | 'map' | 'alerts' | 'sensors' | 'network';
 type Period = 1 | 3 | 7;
-type DetectorAlert = { id: string; deviceId: string; time: string; score: number; source: 'WAV replay' | 'Microphone'; windowSize?: number; positiveCount?: number };
+type DetectorAlert = { id: string; deviceId: string; time: string; score: number; source: 'WAV replay' | 'Microphone'; windowSize?: number; positiveCount?: number; status?: 'STARTED' | 'ONGOING' | 'ENDED' | 'INTERRUPTED'; durationSeconds?: number; updatedAt?: string };
 const mockOffsets = [[0, 0], [.009, .012], [-.008, .013], [.012, -.01]];
 
 @Component({
@@ -148,6 +148,12 @@ export class Dashboard implements OnInit, OnDestroy {
   }
 
   scorePercent(score: number) { return (score * 100).toFixed(1); }
+  incidentDuration(seconds: number) {
+    const h = Math.floor(seconds / 3600);
+    const m = Math.floor(seconds % 3600 / 60);
+    const s = seconds % 60;
+    return h ? h + 'h ' + m + 'm' : m ? m + 'm ' + s + 's' : s + 's';
+  }
 
   private readonly syncView = () => {
     const page = location.hash.slice(1);
