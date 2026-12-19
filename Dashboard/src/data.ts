@@ -34,6 +34,7 @@ export interface ForestAlert {
 }
 
 export const zones: Zone[] = [
+  { id: 'prototype', name: 'Mansourieh', short: 'Mansourieh', region: 'Mount Lebanon � Prototype (approximate)', lat: 33.861, lon: 35.557, status: 'watch', labelSide: 'left' },
   { id: 'shouf', name: 'Shouf Cedar Reserve', short: 'Shouf', region: 'Mount Lebanon · Barouk', lat: 33.689, lon: 35.704, status: 'watch', labelSide: 'right' },
   { id: 'ehden', name: 'Horsh Ehden', short: 'Horsh Ehden', region: 'North Lebanon · Zgharta', lat: 34.309, lon: 35.992, status: 'normal', labelSide: 'left' },
   { id: 'tannourine', name: 'Tannourine Cedar Reserve', short: 'Tannourine', region: 'North Lebanon · Batroun', lat: 34.211, lon: 35.923, status: 'watch', labelSide: 'right' },
@@ -45,7 +46,7 @@ export const alertStatusLabels = { new: 'To verify', review: 'In review', closed
 export const referenceTime = new Date('2026-12-12T16:40:00+02:00');
 
 export const sensors: Sensor[] = [
-  { id: 'FG-01', zoneId: 'shouf', battery: 88, rssi: -89, snr: 8.5, sf: 7, minutesAgo: 2, online: true },
+  { id: 'FG-01', zoneId: 'prototype', battery: 88, rssi: -89, snr: 8.5, sf: 7, minutesAgo: 2, online: true },
   { id: 'FG-02', zoneId: 'shouf', battery: 74, rssi: -96, snr: 4.2, sf: 8, minutesAgo: 4, online: true },
   { id: 'FG-03', zoneId: 'shouf', battery: 81, rssi: -93, snr: 6.1, sf: 7, minutesAgo: 8, online: true },
   { id: 'FG-04', zoneId: 'shouf', battery: 67, rssi: -100, snr: 2.2, sf: 8, minutesAgo: 9, online: true },

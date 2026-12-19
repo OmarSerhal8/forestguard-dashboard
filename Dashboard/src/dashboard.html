@@ -209,7 +209,7 @@
             }
           </div>
         }
-        <div class="table-wrap"><table><thead><tr><th>Device / incident</th><th>Status</th><th>Transport / audio</th><th>Peak</th><th>Started · Beirut</th><th>Last update / updates</th></tr></thead>
+        <div class="table-wrap"><table><thead><tr><th>Device / incident</th><th>Status</th><th>Transport / audio</th><th>Peak</th><th>Started · Lebanon time</th><th>Last update / updates</th></tr></thead>
           <tbody>@for (item of visibleIncidents(); track item.key) {
             <tr><td><strong>FG-01</strong><small class="mono">{{ item.incidentId }}</small></td><td><span class="status" [attr.data-tone]="item.status === 'STARTED' || item.status === 'ONGOING' ? 'watch' : 'info'">{{ item.status }}</span></td>
               <td>{{ item.transport }}<small>{{ item.source }}</small></td><td>{{ item.confidence }}%</td><td>{{ formatUplinkTime(when(item.startedAt)) }}</td><td>{{ formatUplinkTime(when(item.updatedAt)) }}<small>{{ item.deliveries }} stored updates</small></td></tr>
@@ -226,7 +226,7 @@
       @if (detectorAlerts().length) { <section class="card">
         <div class="card-heading"><div><h2>Local detector alerts</h2><p>FG-01 · Raspberry Pi · Wi-Fi</p></div></div>
         <div class="table-wrap"><table>
-          <thead><tr><th>Device</th><th>Detection</th><th>Peak score</th><th>Source</th><th>Started · Beirut</th><th>Duration / last update</th></tr></thead>
+          <thead><tr><th>Device</th><th>Detection</th><th>Peak score</th><th>Source</th><th>Started · Lebanon time</th><th>Duration / last update</th></tr></thead>
           <tbody>
             @for (event of detectorAlerts(); track event.id) {
               <tr><td>{{ event.deviceId }}</td><td>Possible chainsaw<br><strong>{{ event.status ?? 'Recorded' }}</strong></td><td>{{ scorePercent(event.score) }}%</td><td>{{ event.source }}</td><td>{{ formatUplinkTime(event.time) }}</td><td>{{ event.durationSeconds !== undefined ? incidentDuration(event.durationSeconds) : '—' }}<br>{{ event.updatedAt ? formatUplinkTime(event.updatedAt) : '' }}</td></tr>
@@ -250,7 +250,7 @@
         </div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th scope="col">Detection</th><th scope="col">Zone</th><th scope="col">Sensor</th><th scope="col">Date · Beirut</th><th scope="col">Confidence</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Details</span></th></tr></thead>
+            <thead><tr><th scope="col">Detection</th><th scope="col">Zone</th><th scope="col">Sensor</th><th scope="col">Date · Lebanon time</th><th scope="col">Confidence</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Details</span></th></tr></thead>
             <tbody>
               @for (alert of visibleAlerts(); track alert.id) {
                 <tr>
@@ -324,7 +324,7 @@
         @if (frames().length) {
           <div class="table-wrap">
             <table>
-              <thead><tr><th scope="col">Event · Beirut</th><th scope="col">Source</th><th scope="col">Radio settings</th><th scope="col">Receiving gateways</th></tr></thead>
+              <thead><tr><th scope="col">Event · Lebanon time</th><th scope="col">Source</th><th scope="col">Radio settings</th><th scope="col">Receiving gateways</th></tr></thead>
               <tbody>
                 @for (frame of frames(); track frame.id) {
                   <tr>
@@ -365,7 +365,7 @@
       <div class="dialog-top"><span class="metric-icon amber"><lucide-icon [img]="icons.AudioLines" [size]="20" /></span><button class="icon-button" aria-label="Close alert details" type="button" (click)="alertDialog.close()"><lucide-icon [img]="icons.X" [size]="20" /></button></div>
       <span class="eyebrow">{{ alert.id }} · DEMO DETECTION</span>
       <h2 id="alert-title">{{ alert.kind }}</h2>
-      <dl><div><dt>Zone</dt><dd>{{ sku(alert.zoneId)?.name }}</dd></div><div><dt>Sensor</dt><dd>{{ alert.sensorId }}</dd></div><div><dt>Date · Beirut</dt><dd>{{ formatDate(alert.date) }} · {{ formatTime(alert.date) }}</dd></div><div><dt>Model confidence</dt><dd>{{ alert.confidence }}%</dd></div></dl>
+      <dl><div><dt>Zone</dt><dd>{{ sku(alert.zoneId)?.name }}</dd></div><div><dt>Sensor</dt><dd>{{ alert.sensorId }}</dd></div><div><dt>Date · Lebanon time</dt><dd>{{ formatDate(alert.date) }} · {{ formatTime(alert.date) }}</dd></div><div><dt>Model confidence</dt><dd>{{ alert.confidence }}%</dd></div></dl>
       <p>Acoustic detections require on-site verification.</p>
       <div class="dialog-actions">
         <label class="select-control"><select aria-label="Set detection status" #statusInput [value]="alert.status"><option value="new">To verify</option><option value="review">In review</option><option value="closed">Closed</option></select><lucide-icon [img]="icons.ChevronDown" [size]="15" /></label>

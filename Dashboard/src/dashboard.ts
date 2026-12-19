@@ -39,14 +39,19 @@ export class Dashboard implements OnInit, OnDestroy {
     { id: 'network', label: 'LoRaWAN network', icon: RadioTower },
   ] as const;
 
-  readonly regions = zones.map(zone => ({ ...zone, ...position(zone.lat, zone.lon), sensors: sensors.filter(sensor => sensor.zoneId === zone.id) }));
+  readonly prototypeLocation = signal<{lat:number;lon:number;name:string;source:string}|null>(null);
+  get regions() { return zones.map(zone => {
+    const location = zone.id === 'prototype' ? this.prototypeLocation() : null;
+    const current = location ? {...zone, name:location.name, short:location.name, lat:location.lat, lon:location.lon, region:location.source} : zone;
+    return {...current, ...position(current.lat,current.lon), sensors:sensors.filter(sensor => sensor.zoneId === zone.id)};
+  }); }
   readonly zoneLabels = zoneStatusLabels;
   readonly statusLabels = alertStatusLabels;
   readonly view = signal<View>('overview');
   readonly activeLabel = computed(() => this.nav.find(item => item.id === this.view())!.label);
   readonly navOpen = signal(false);
   readonly zoneId = signal('all');
-  readonly selectedZone = signal('shouf');
+  readonly selectedZone = signal('prototype');
   readonly period = signal<Period>(7);
   readonly status = signal<AlertStatus | 'all'>('all');
   readonly updates = signal(this.readStatuses());
@@ -60,11 +65,11 @@ export class Dashboard implements OnInit, OnDestroy {
   readonly selectedSensor = signal('FG-01');
   readonly detectorAlerts = signal<DetectorAlert[]>([]);
   readonly detectorStatus = signal('Checking local detector…');
-  readonly deviceLocations = sensors.map((sensor, index) => {
-    const zone = zones.find(item => item.id === sensor.zoneId)!;
+  get deviceLocations() { return sensors.map((sensor, index) => {
+    const zone = this.regions.find(item => item.id === sensor.zoneId)!;
     const [lat, lon] = mockOffsets[index % mockOffsets.length];
     return { ...sensor, lat: (zone.lat + lat).toFixed(4), lon: (zone.lon + lon).toFixed(4) };
-  });
+  }); }
   readonly selectedDevice = computed(() => this.deviceLocations.find(sensor => sensor.id === this.selectedSensor())!);
 
   readonly alerts = computed(() => demoAlerts.map(alert => ({ ...alert, status: this.updates()[alert.id] ?? alert.status })));
@@ -138,7 +143,7 @@ export class Dashboard implements OnInit, OnDestroy {
       const [data, summary]=await Promise.all([r.json(),i.json()]);
       this.deliveries.set(data.events)
       this.incidents.set(summary.incidents)
-      this.deliveryNote.set(data.enabled?'SQLite • last 500 updates • no gateway proof':'Ledger disabled')
+      this.deliveryNote.set(data.enabled?(this.cloudAuth?'Supabase':'SQLite')+' • last 500 updates':'Ledger disabled')
     }catch{this.deliveryNote.set('Offline • last known data')}
   }
   when(s:number){return new Date(s*1000).toISOString()}
@@ -219,6 +224,7 @@ export class Dashboard implements OnInit, OnDestroy {
     void this.loadDeliveries()
     try {
       if(this.cloudAuth){const mode=await this.apiFetch('./api/mode',{cache:'no-store'});if(mode.ok)this.sharedMode.set((await mode.json()).mode);}
+      const location=await this.apiFetch('./api/device-location',{cache:'no-store'});if(location.ok)this.prototypeLocation.set(await location.json());
       const response = await this.apiFetch('./api/detector-alerts', { cache: 'no-store', signal: AbortSignal.timeout(2500) });
       if (!response.ok) throw new Error();
       const { alerts } = await response.json();

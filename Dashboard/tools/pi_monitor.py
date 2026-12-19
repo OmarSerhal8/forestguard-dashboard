@@ -19,7 +19,7 @@ def sustained_events(rows):
     previous = None
     window = deque(maxlen=REQUIRED_SECONDS)
     incident = None
-    last_update = None
+    ongoing_sent = False
     peak = 0.0
     negatives = 0
 
@@ -45,7 +45,8 @@ def sustained_events(rows):
         if not incident and qualified:
             incident = {"id": uuid4().hex, "deviceId": "FG-01",
                         "time": datetime.now(timezone.utc).isoformat()}
-            incident_start = last_update = end
+            incident_start = end
+            ongoing_sent = False
             peak = max(positives)
             yield event("STARTED", end, len(positives))
         elif incident:
@@ -55,8 +56,8 @@ def sustained_events(rows):
                 yield event("ENDED", end, len(positives))
                 incident = None
                 window.clear()
-            elif end - last_update >= UPDATE_SECONDS:
-                last_update = end
+            elif not ongoing_sent and end - incident_start >= UPDATE_SECONDS and window[-1] is not None:
+                ongoing_sent = True
                 yield event("ONGOING", end, len(positives))
     if incident:
         yield event("INTERRUPTED", previous, sum(value is not None for value in window))

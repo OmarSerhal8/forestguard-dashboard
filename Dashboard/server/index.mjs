@@ -192,11 +192,32 @@ async function ingest(request, response, url) {
   response.writeHead(204).end();
 }
 
+let localLocation = {name:'Mansourieh',lat:33.861,lon:35.557,source:'Demo fallback (approximate)'};
+async function updateLocation(request,response) {
+  const candidate=request.headers['x-forestguard-token'];
+  if (!expectedSimToken || typeof candidate !== 'string' || !timingSafeEqual(sha(candidate),expectedSimToken)) return send(response,403,{});
+  let raw='';
+  for await (const chunk of request) {
+    raw += chunk;
+    if(raw.length>1024) return send(response,413,{});
+  }
+  let value;
+  try { value=JSON.parse(raw); } catch { return send(response,400,{}); }
+  if (!value || typeof value.name!=='string' || value.name.length<1 || value.name.length>100 ||
+      !Number.isFinite(value.lat) || !Number.isFinite(value.lon) ||
+      value.lat<33.4 || value.lat>34.6 || value.lon<35.0 || value.lon>36.7 ||
+      !['IP_APPROXIMATE','MOCK'].includes(value.source)) return send(response,422,{});
+  if(cloud) await cloud.updateLocation(value);
+  else localLocation={...value,source:value.source==='IP_APPROXIMATE'?'IP geolocation (approximate)':'Demo fallback (approximate)'};
+  return send(response,200,{stored:true});
+}
+
 const server = createServer(async (request, response) => {
   response.setHeader('X-Content-Type-Options', 'nosniff');
   try {
     const url = new URL(request.url, localOrigin);
     if (url.pathname === '/api/config' && request.method === 'GET') return send(response,200,{cloud:cloud?.publicConfig ?? null});
+    if (url.pathname === '/api/device-location' && request.method === 'POST') return await updateLocation(request,response);
     const ingestPath = request.method === 'POST' && ['/api/sim/up','/api/chirpstack'].includes(url.pathname);
     let member, bearer;
     if (cloud && url.pathname.startsWith('/api/') && !ingestPath) {
@@ -204,6 +225,7 @@ const server = createServer(async (request, response) => {
       member = await cloud.member(bearer);
       if (!member) return send(response,401,{error:'Team member authentication required'});
     }
+    if (url.pathname === '/api/device-location' && request.method === 'GET') return send(response,200,cloud ? await cloud.location() : localLocation);
     if (url.pathname === '/api/mode' && request.method === 'GET') return send(response,200,cloud ? {...await cloud.mode(),role:member.role} : {mode:'SIMULATION',role:'local'});
     if (cloud && url.pathname === '/api/mode' && request.method === 'POST') {
       if (member.role !== 'admin') return send(response,403,{error:'Administrator required'});

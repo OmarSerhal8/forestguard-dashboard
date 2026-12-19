@@ -19,5 +19,23 @@ if ! test -x "$serial_python"; then serial_python=python3; fi
 export FG_WEBHOOK_TOKEN='__TOKEN__'
 export PYTHONPATH="$model"
 cd "$model"
+# One best-effort location report per launch; inference proceeds if networking fails.
+"$serial_python" - <<'PY'
+import json, os, urllib.request
+location = dict(name='Mansourieh',lat=33.861,lon=35.557,source='MOCK')
+try:
+    with urllib.request.urlopen('https://ipwho.is/',timeout=5) as result:
+        data=json.load(result)
+    if data.get('success') and data.get('country_code')=='LB':
+        location=dict(name=data['city'] or 'Lebanon',lat=float(data['latitude']),lon=float(data['longitude']),source='IP_APPROXIMATE')
+except Exception:
+    pass
+try:
+    request=urllib.request.Request('http://127.0.0.1:14219/api/device-location',data=json.dumps(location).encode(),headers={'Content-Type':'application/json','X-ForestGuard-Token':os.environ['FG_WEBHOOK_TOKEN']})
+    with urllib.request.urlopen(request,timeout=5) as result:
+        print('Location reported: '+location['name'],flush=True)
+except Exception as error:
+    print('Location report unavailable: '+str(error),flush=True)
+PY
 "$model/.venv/bin/python" -u "$state/pi_monitor.py" __ARGS__ |
   "$serial_python" -u "$state/transport.py" --db "$state/sender.sqlite" --port "$serial_path" --endpoint http://127.0.0.1:14219 --supervised-usb-sim

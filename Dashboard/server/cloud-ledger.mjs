@@ -24,6 +24,13 @@ export function cloudLedger({ url, publicKey, serviceKey }) {
       const row = checked(await db.from('project_members').select('role').eq('user_id', user.data.user.id).maybeSingle());
       return row ? { id: user.data.user.id, role: row.role } : null;
     },
+    async location() {
+      const row = checked(await db.from('devices').select('name,latitude,longitude,location_source').eq('id','FG-01').single());
+      return {name:row.name,lat:row.latitude,lon:row.longitude,source:row.location_source === 'IP_APPROXIMATE' ? 'IP geolocation (approximate)' : 'Demo fallback (approximate)'};
+    },
+    async updateLocation(location) {
+      checked(await db.rpc('set_prototype_location', {p_name:location.name,p_lat:location.lat,p_lon:location.lon,p_source:location.source}));
+    },
     async mode() {
       return checked(await db.from('project_settings').select('mode,updated_at').eq('id', true).single());
     },
