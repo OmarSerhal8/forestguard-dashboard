@@ -1,3 +1,15 @@
+@if (access() === 'loading' || access() === 'unavailable') {
+  <main class="card" style="max-width:480px;margin:15vh auto;padding:32px"><h1>ForestGuard AI</h1><p>{{ authNote() || 'Connecting to the project…' }}</p></main>
+} @else if (access() === 'signin') {
+  <main class="card" style="max-width:440px;margin:12vh auto;padding:32px">
+    <h1>ForestGuard AI</h1><p>Sign in with your team account.</p>
+    <form (submit)="$event.preventDefault(); signIn(email.value, password.value)">
+      <label for="team-email">Email</label><input id="team-email" type="email" autocomplete="username" required #email style="display:block;width:100%;margin:8px 0 16px;padding:10px">
+      <label for="team-password">Password</label><input id="team-password" type="password" autocomplete="current-password" required #password style="display:block;width:100%;margin:8px 0 16px;padding:10px">
+      <button type="submit" class="secondary">Sign in</button><p role="status">{{ authNote() }}</p>
+    </form>
+  </main>
+} @else {
 <a class="skip" href="#main-content" (click)="$event.preventDefault(); mainContent.focus()">Skip to content</a>
 @if (navOpen()) { <button class="mobile-backdrop" type="button" aria-label="Close menu" (click)="navOpen.set(false)"></button> }
 <aside class="sidebar" [class.open]="navOpen()">
@@ -24,6 +36,7 @@
       <button type="button" class="node-link" (click)="go('network')"><span class="tiny-dot" [class.green]="esibMatch()"></span>{{ esibMatch() ? 'ESIB match found' : 'Gateway verification' }}<lucide-icon [img]="icons.ChevronRight" [size]="14" /></button>
     </div>
     <div class="workspace"><span class="workspace-logo">FG</span><span><strong>ForestGuard Team</strong><small>USJ–ESIB · IoT Project</small></span></div>
+    @if (access() === 'member') { <button class="secondary" type="button" (click)="signOut()">Sign out</button> }
   </div>
 </aside>
 
@@ -186,9 +199,16 @@
       <section class="card">
         <div class="card-heading"><div><h2>Detector incidents</h2><p>{{ deliveryNote() }}</p></div>
           <label class="select-control"><select aria-label="Filter transport" [value]="transportFilter()" (change)="transportFilter.set($any($event.target).value)">
-            <option value="all">All transport</option><option value="SIMULATION">Simulation</option><option value="WEBHOOK_UNVERIFIED">LoRaWAN · unverified</option>
+            <option value="all">All transport</option><option value="SIMULATION">Simulation</option><option value="LORAWAN">Verified LoRaWAN</option><option value="WEBHOOK_UNVERIFIED">LoRaWAN · unverified</option>
           </select></label>
         </div>
+        @if (access() === 'member') {
+          <div class="card-heading"><div><h3>Shared transport mode</h3><p>{{sharedMode()}} · physical RF still requires device authorization</p></div>
+            @if (teamRole() === 'admin') {
+              <label class="select-control"><select aria-label="Shared mode" [value]="sharedMode()" (change)="setSharedMode($any($event.target).value)"><option value="SIMULATION">Simulation</option><option value="REAL">Real ESIB</option></select></label>
+            }
+          </div>
+        }
         <div class="table-wrap"><table><thead><tr><th>Device / incident</th><th>Status</th><th>Transport / audio</th><th>Peak</th><th>Started · Beirut</th><th>Duration / updates</th></tr></thead>
           <tbody>@for (item of visibleIncidents(); track item.key) {
             <tr><td><strong>FG-01</strong><small class="mono">{{ item.incidentId }}</small></td><td><span class="status" [attr.data-tone]="item.status === 'STARTED' || item.status === 'ONGOING' ? 'watch' : 'info'">{{ item.status }}</span></td>
@@ -355,3 +375,4 @@
   }
 </dialog>
 @if (notice()) { <div class="toast" role="status">{{ notice() }}<button type="button" class="icon-button" aria-label="Dismiss notification" (click)="notice.set('')"><lucide-icon [img]="icons.X" [size]="16" /></button></div> }
+}

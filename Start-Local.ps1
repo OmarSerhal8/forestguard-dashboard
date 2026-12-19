@@ -1,5 +1,6 @@
 param(
     [switch]$Mic,
+    [switch]$Shared,
     [ValidateRange(-1,99)][int]$Device = -1,
     [ValidateRange(0,86400)][int]$Seconds = 0,
     [string]$Pi = 'forestguard.local'
@@ -18,19 +19,26 @@ if (!(Test-Path "$dashboard/dist/browser/index.html")) {
     } finally { Pop-Location }
 }
 $tokenPath = Join-Path $state 'token.txt'
-if (!(Test-Path -LiteralPath $tokenPath)) {
-    [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)) |
-        Set-Content -LiteralPath $tokenPath -NoNewline
+if ($Shared) {
+    if (!$env:FG_SUPABASE_URL -or !$env:FG_SUPABASE_PUBLIC_KEY -or !$env:FG_SUPABASE_SERVICE_KEY -or !$env:FG_SIM_TOKEN) { throw 'Shared mode requires the private cloud configuration' }
+    $token = $env:FG_SIM_TOKEN
+    if ($token -notmatch '^[0-9A-Fa-f]{64}$') { throw 'Use a 64-hex-character simulation token in the private configuration' }
+} else {
+    if ($env:FG_SUPABASE_URL) { throw 'Use -Shared for the configured cloud project, or a clean terminal for local mode' }
+    if (!(Test-Path -LiteralPath $tokenPath)) {
+        [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)) | Set-Content -LiteralPath $tokenPath -NoNewline
+    }
+    $token = (Get-Content -LiteralPath $tokenPath -Raw).Trim()
+    if ($token -notmatch '^[0-9A-Fa-f]{64}$') { throw 'Invalid local integration token' }
+    $env:FG_WEBHOOK_TOKEN = $token
+    $env:FG_DEVICE_EUI = '0000000000000001'
+    $env:FG_ESIB_GATEWAY_ID = ''
 }
-$token = (Get-Content -LiteralPath $tokenPath -Raw).Trim()
-if ($token -notmatch '^[0-9A-Fa-f]{64}$') { throw 'Invalid local integration token' }
 $env:FG_PORT = '4219'
 $env:FG_LEDGER = Join-Path $state 'deliveries.sqlite'
 $env:FG_DATA_FILE = Join-Path $state 'legacy.json'
-$env:FG_DEVICE_EUI = '0000000000000001'
-$env:FG_ESIB_GATEWAY_ID = ''
 $env:FG_BENCH_FILE = ''
-$env:FG_WEBHOOK_TOKEN = $token
+$env:FG_HOST = '127.0.0.1'
 $endpoint = 'http://127.0.0.1:4219'
 if (!(Get-NetTCPConnection -LocalPort 4219 -State Listen -ErrorAction SilentlyContinue)) {
     Start-Process -FilePath (Get-Command node.exe).Source -ArgumentList 'server/index.mjs' -WorkingDirectory $dashboard -WindowStyle Hidden -RedirectStandardOutput (Join-Path $state 'server.log') -RedirectStandardError (Join-Path $state 'server-error.log')
@@ -39,12 +47,12 @@ try {
     $ready = $false
     for ($attempt=0; $attempt -lt 25; $attempt++) {
         try {
-            $r = Invoke-RestMethod "$endpoint/api/deliveries" -TimeoutSec 2
-            if ($r.enabled) { $ready = $true; break }
+            $r = Invoke-RestMethod "$endpoint/api/config" -TimeoutSec 2
+            if (($Shared -and $r.cloud.url -eq $env:FG_SUPABASE_URL) -or (!$Shared -and !$r.cloud)) { $ready = $true; break }
         } catch {}
         Start-Sleep -Milliseconds 250
     }
-    if (!$ready) { throw 'SQLite delivery ledger failed to start' }
+    if (!$ready) { throw 'Matching delivery service failed to start; close other servers on port 4219' }
     $probe = Invoke-WebRequest "$endpoint/api/sim/up" -Method POST -ContentType 'application/json' -Headers @{'X-ForestGuard-Token'=$token} -Body '{}' -SkipHttpErrorCheck -TimeoutSec 5
     if ($probe.StatusCode -ne 403) { throw 'Unexpected simulation receiver configuration' }
 

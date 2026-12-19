@@ -1,4 +1,5 @@
 import { Component, OnDestroy, OnInit, computed, signal } from '@angular/core';
+import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import {
   Activity, ArrowDownToLine, ArrowLeft, ArrowRight, AudioLines, Bell, Check, ChevronDown,
   ChevronRight, CircleHelp, Clock3, Cpu, Filter, Focus, LayoutGrid, Map as MapIcon, MapPin,
@@ -120,13 +121,19 @@ export class Dashboard implements OnInit, OnDestroy {
 
   readonly deliveries=signal<Array<{incidentId:string,eventId:string,status:string,confidence:number,source:string,transport:string,updatedAt:number}>>([])
   readonly incidents=signal<Array<{key:string,deviceEui:string,incidentId:string,transport:string,source:string,status:string,confidence:number,startedAt:number,updatedAt:number,durationSeconds:number,deliveries:number}>>([])
-  readonly transportFilter=signal<'all'|'SIMULATION'|'WEBHOOK_UNVERIFIED'>('all');
+  readonly transportFilter=signal<'all'|'SIMULATION'|'WEBHOOK_UNVERIFIED'|'LORAWAN'>('all');
+  readonly access=signal<'loading'|'local'|'signin'|'member'|'unavailable'>('loading');
+  readonly authNote=signal('');
+  readonly sharedMode=signal<'SIMULATION'|'REAL'>('SIMULATION');
+  readonly teamRole=signal('');
+  private cloudAuth?: SupabaseClient;
+  private authSubscription?: { unsubscribe(): void };
   readonly visibleIncidents=computed(()=>this.incidents().filter(item=>this.transportFilter()==='all'||item.transport===this.transportFilter()));
   readonly visibleDeliveries=computed(()=>this.deliveries().filter(item=>this.transportFilter()==='all'||item.transport===this.transportFilter()));
   readonly deliveryNote=signal('Connecting')
   async loadDeliveries(){
     try {
-      const [r, i]=await Promise.all([fetch('./api/deliveries',{cache:'no-store',signal:AbortSignal.timeout(2500)}),fetch('./api/incidents',{cache:'no-store',signal:AbortSignal.timeout(2500)})]);
+      const [r, i]=await Promise.all([this.apiFetch('./api/deliveries',{cache:'no-store',signal:AbortSignal.timeout(2500)}),this.apiFetch('./api/incidents',{cache:'no-store',signal:AbortSignal.timeout(2500)})]);
       if(!r.ok || !i.ok) throw Error()
       const [data, summary]=await Promise.all([r.json(),i.json()]);
       this.deliveries.set(data.events)
@@ -139,10 +146,7 @@ export class Dashboard implements OnInit, OnDestroy {
     const page = location.hash.slice(1);
     if (this.nav.some(item => item.id === page)) this.view.set(page as View);
     addEventListener('hashchange', this.syncView);
-    void this.refreshNetwork();
-    this.poll = setInterval(() => void this.refreshNetwork(), 15000);
-    void this.refreshDetector();
-    this.detectorPoll = setInterval(() => void this.refreshDetector(), 3000);
+    void this.initializeAccess();
   }
 
   ngOnDestroy() {
@@ -150,12 +154,72 @@ export class Dashboard implements OnInit, OnDestroy {
     clearTimeout(this.noticeTimer);
     clearInterval(this.poll);
     clearInterval(this.detectorPoll);
+    this.authSubscription?.unsubscribe();
+  }
+
+  private async initializeAccess() {
+    try {
+      const result = await fetch('./api/config', {cache:'no-store'});
+      if (!result.ok) throw Error();
+      const { cloud } = await result.json();
+      if (!cloud) { this.access.set('local'); this.startPolling(); return; }
+      this.cloudAuth = createClient(cloud.url, cloud.publicKey);
+      const { data } = this.cloudAuth.auth.onAuthStateChange(() => { setTimeout(() => void this.checkMember(), 0); });
+      this.authSubscription = data.subscription;
+      await this.checkMember();
+    } catch { this.access.set('unavailable'); this.authNote.set('Unable to contact ForestGuard service'); }
+  }
+
+  private startPolling() {
+    clearInterval(this.poll); clearInterval(this.detectorPoll);
+    void this.refreshNetwork(); void this.refreshDetector();
+    this.poll = setInterval(() => void this.refreshNetwork(), 15000);
+    this.detectorPoll = setInterval(() => void this.refreshDetector(), 3000);
+  }
+
+  private async apiFetch(path: string, options: RequestInit = {}) {
+    const headers = new Headers(options.headers);
+    if (this.cloudAuth) {
+      const {data} = await this.cloudAuth.auth.getSession();
+      if (data.session) headers.set('Authorization', 'Bearer ' + data.session.access_token);
+    }
+    return fetch(path, {...options, headers});
+  }
+
+  private async checkMember() {
+    try {
+      const response = await this.apiFetch('./api/mode', {cache:'no-store'});
+      if (!response.ok) {
+        this.access.set('signin'); clearInterval(this.poll); clearInterval(this.detectorPoll); return;
+      }
+      const state = await response.json();
+      this.sharedMode.set(state.mode); this.teamRole.set(state.role);
+      this.access.set('member'); this.authNote.set(''); this.startPolling();
+    } catch { this.access.set('signin'); this.authNote.set('Shared service unavailable'); }
+  }
+
+  async signIn(email: string, password: string) {
+    if (!this.cloudAuth) return;
+    this.authNote.set('Signing in…');
+    const {error} = await this.cloudAuth.auth.signInWithPassword({email,password});
+    if (error) { this.authNote.set('Sign-in failed. Check your team credentials.'); return; }
+    await this.checkMember();
+    if (this.access() !== 'member') this.authNote.set('Your account has not been added to the project team.');
+  }
+
+  async signOut() { await this.cloudAuth?.auth.signOut(); }
+
+  async setSharedMode(mode: 'SIMULATION'|'REAL') {
+    const response=await this.apiFetch('./api/mode?mode='+mode,{method:'POST'});
+    if(!response.ok){this.toast('Mode change rejected');return;}
+    this.sharedMode.set((await response.json()).mode);
   }
 
   async refreshDetector() {
     void this.loadDeliveries()
     try {
-      const response = await fetch('./api/detector-alerts', { cache: 'no-store', signal: AbortSignal.timeout(2500) });
+      if(this.cloudAuth){const mode=await this.apiFetch('./api/mode',{cache:'no-store'});if(mode.ok)this.sharedMode.set((await mode.json()).mode);}
+      const response = await this.apiFetch('./api/detector-alerts', { cache: 'no-store', signal: AbortSignal.timeout(2500) });
       if (!response.ok) throw new Error();
       const { alerts } = await response.json();
       this.detectorAlerts.set(alerts);
@@ -258,7 +322,7 @@ export class Dashboard implements OnInit, OnDestroy {
     if (this.refreshing()) return;
     this.refreshing.set(true);
     try {
-      const response = await fetch('./api/uplinks', { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+      const response = await this.apiFetch('./api/uplinks', { cache: 'no-store', signal: AbortSignal.timeout(5000) });
       if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) throw new Error();
       const data = await response.json();
       if (!Array.isArray(data.uplinks)) throw new Error();

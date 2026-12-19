@@ -1,0 +1,64 @@
+import { createClient } from '@supabase/supabase-js';
+import { createRequire } from 'node:module';
+const { decodeUplink } = createRequire(import.meta.url)('../../LoRaWAN/forestguard.js');
+
+function checked(result) {
+  if (result.error) throw new Error('Cloud database request failed');
+  return result.data;
+}
+
+const epoch = value => Date.parse(value) / 1000;
+
+export function cloudLedger({ url, publicKey, serviceKey }) {
+  if (new URL(url).protocol !== 'https:' || !publicKey || !serviceKey) throw new Error('Invalid Supabase configuration');
+  const auth = { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false };
+  const db = createClient(url, serviceKey, { auth });
+  const publicClient = createClient(url, publicKey, { auth });
+
+  return {
+    publicConfig: { url, publicKey },
+    async member(token) {
+      if (!token) return null;
+      const user = await publicClient.auth.getUser(token);
+      if (user.error || !user.data.user) return null;
+      const row = checked(await db.from('project_members').select('role').eq('user_id', user.data.user.id).maybeSingle());
+      return row ? { id: user.data.user.id, role: row.role } : null;
+    },
+    async mode() {
+      return checked(await db.from('project_settings').select('mode,updated_at').eq('id', true).single());
+    },
+    async setMode(token, mode) {
+      const requester = createClient(url, publicKey, { auth, global: { headers: { Authorization: `Bearer ${token}` } } });
+      checked(await requester.rpc('set_project_mode', { requested_mode: mode }));
+    },
+    async list() {
+      const rows = checked(await db.from('deliveries').select('*,incidents(source)').order('received_at', { ascending: false }).limit(500));
+      return rows.map(row => ({ eventId: row.delivery_id, incidentId: row.incident_id, source: row.incidents.source,
+        transport: row.transport, status: row.status, confidence: row.confidence, updatedAt: epoch(row.event_at), received: row.received_at }));
+    },
+    async incidents() {
+      const rows = checked(await db.from('incidents').select('*, deliveries(count)').order('updated_at', { ascending: false }).limit(500));
+      return rows.map(row => ({ key: `${row.transport}:${row.device_id}:${row.incident_id}`,
+        deviceId: row.device_id, incidentId: row.incident_id, source: row.source, transport: row.transport,
+        status: row.status, confidence: row.confidence, startedAt: epoch(row.started_at), updatedAt: epoch(row.updated_at),
+        durationSeconds: epoch(row.updated_at) - epoch(row.started_at), deliveries: row.deliveries[0]?.count ?? 0 }));
+    },
+    async accept(event, transport) {
+      const device = event.deviceInfo?.devEui?.toLowerCase();
+      if (!/^[0-9a-f]{16}$/.test(device) || !['SIMULATION','WEBHOOK_UNVERIFIED','LORAWAN'].includes(transport) ||
+        typeof event.data !== 'string' || event.data.length !== 48) return [422,{}];
+      const raw = Buffer.from(event.data, 'base64');
+      if (raw.toString('base64') !== event.data) return [422,{}];
+      const data = decodeUplink({ bytes: Array.from(raw), fPort: event.fPort }).data;
+      if (data?.schema !== 3) return [422,{}];
+      const result = checked(await db.rpc('accept_fg3', {
+        p_transport: transport, p_device: 'FG-01', p_delivery: data.eventId, p_incident: data.incidentId,
+        p_source: data.source, p_status: data.status, p_confidence: data.confidence,
+        p_event_at: new Date(data.updatedAt * 1000).toISOString(), p_packet: event.data
+      }));
+      if (result === 'CONFLICT' || result === 'MODE_MISMATCH') return [409,{error:result}];
+      if (!['STORED','DUPLICATE'].includes(result)) throw new Error('Unexpected cloud receipt');
+      return [200,{ transport, duplicate: result === 'DUPLICATE', fPort:43, ack:'46470301'+data.eventId }];
+    }
+  };
+}

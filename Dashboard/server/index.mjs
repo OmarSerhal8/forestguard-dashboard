@@ -6,13 +6,17 @@ import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { eventDeviceEui, isStoredUplink, normalizeUplink } from '../src/uplink.mjs';
 
-const journal=process.env.FG_LEDGER ? (await import('./deliveries.mjs')).ledger(process.env.FG_LEDGER) : null
+const cloud = process.env.FG_SUPABASE_URL ? (await import('./cloud-ledger.mjs')).cloudLedger({
+  url: process.env.FG_SUPABASE_URL, publicKey: process.env.FG_SUPABASE_PUBLIC_KEY, serviceKey: process.env.FG_SUPABASE_SERVICE_KEY
+}) : null;
+const journal=cloud ?? (process.env.FG_LEDGER ? (await import('./deliveries.mjs')).ledger(process.env.FG_LEDGER) : null);
 const root = fileURLToPath(new URL('../dist/browser/', import.meta.url));
 const dataFile = resolve(process.env.FG_DATA_FILE || fileURLToPath(new URL('../data/uplinks.json', import.meta.url)));
 const secret = process.env.FG_WEBHOOK_TOKEN;
+const simSecret = process.env.FG_SIM_TOKEN;
 const deviceEui = process.env.FG_DEVICE_EUI?.trim().toLowerCase();
 const esibGatewayId = process.env.FG_ESIB_GATEWAY_ID?.trim().toLowerCase() || null;
-const port = Number(process.env.FG_PORT || 4208);
+const port = Number(process.env.FG_PORT || (cloud ? process.env.PORT : undefined) || 4208);
 const eui = /^[a-f0-9]{16}$/;
 
 if (secret && (secret.length < 24 || !eui.test(deviceEui || ''))) {
@@ -33,6 +37,8 @@ const contentTypes = {
 
 const sha = value => createHash('sha256').update(value).digest();
 const expectedToken = secret ? sha(secret) : null;
+const expectedSimToken = simSecret ? sha(simSecret) : expectedToken;
+if (cloud && (!simSecret || simSecret.length < 24 || secret === simSecret)) throw new Error('Cloud mode requires a dedicated simulation token');
 const benchFile = process.env.FG_BENCH_FILE ? resolve(process.env.FG_BENCH_FILE) : null;
 let benchAlerts = [];
 if (benchFile) {
@@ -136,9 +142,11 @@ async function save(frame) {
 }
 
 async function ingest(request, response, url) {
-  if (!expectedToken) return send(response, 503, { error: 'Webhook is disabled.' });
+  const mock=url.pathname==='/api/sim/up';
+  const token = mock ? expectedSimToken : expectedToken;
+  if (!token) return send(response, 503, { error: 'Webhook is disabled.' });
   const candidate = request.headers['x-forestguard-token'];
-  if (typeof candidate !== 'string' || !timingSafeEqual(sha(candidate), expectedToken)) {
+  if (typeof candidate !== 'string' || !timingSafeEqual(sha(candidate), token)) {
     return send(response, 401, { error: 'Invalid webhook token.' });
   }
   if (url.searchParams.get('event') !== 'up') return response.writeHead(204).end();
@@ -163,12 +171,12 @@ async function ingest(request, response, url) {
   } catch {
     return send(response, 400, { error: 'Invalid JSON.' });
   }
-  const mock=url.pathname==='/api/sim/up'
   if(mock || (event?.fPort===42 && typeof event.data==='string' && Buffer.from(event.data,'base64')[2]===3)){
     if(!journal)return send(response,503,{error:'Ledger disabled'})
-    if (mock ? (esibGatewayId || deviceEui!=='0000000000000001' || event?.deviceInfo?.devEui!==deviceEui || event?.rxInfo?.length!==0)
+    if (mock ? ((!cloud && (esibGatewayId || deviceEui!=='0000000000000001')) || event?.deviceInfo?.devEui!=='0000000000000001' || event?.rxInfo?.length!==0)
              : (deviceEui==='0000000000000001' || event?.deviceInfo?.devEui?.toLowerCase()!==deviceEui))return send(response,403,{})
-    const [code,result]=journal.accept(event,mock?'SIMULATION':'WEBHOOK_UNVERIFIED')
+    const verified = !mock && cloud && esibGatewayId && Array.isArray(event.rxInfo) && event.rxInfo.some(info=>info?.gatewayId?.toLowerCase()===esibGatewayId);
+    const [code,result]=await journal.accept(event,mock?'SIMULATION':verified?'LORAWAN':'WEBHOOK_UNVERIFIED')
     return send(response,code,result)
   }
   if (eventDeviceEui(event) !== deviceEui) return response.writeHead(204).end();
@@ -188,14 +196,30 @@ const server = createServer(async (request, response) => {
   response.setHeader('X-Content-Type-Options', 'nosniff');
   try {
     const url = new URL(request.url, localOrigin);
+    if (url.pathname === '/api/config' && request.method === 'GET') return send(response,200,{cloud:cloud?.publicConfig ?? null});
+    const ingestPath = request.method === 'POST' && ['/api/sim/up','/api/chirpstack'].includes(url.pathname);
+    let member, bearer;
+    if (cloud && url.pathname.startsWith('/api/') && !ingestPath) {
+      bearer = request.headers.authorization?.match(/^Bearer (\S+)$/)?.[1];
+      member = await cloud.member(bearer);
+      if (!member) return send(response,401,{error:'Team member authentication required'});
+    }
+    if (url.pathname === '/api/mode' && request.method === 'GET') return send(response,200,cloud ? {...await cloud.mode(),role:member.role} : {mode:'SIMULATION',role:'local'});
+    if (cloud && url.pathname === '/api/mode' && request.method === 'POST') {
+      if (member.role !== 'admin') return send(response,403,{error:'Administrator required'});
+      const mode=url.searchParams.get('mode');
+      if (!['SIMULATION','REAL'].includes(mode)) return send(response,422,{error:'Invalid mode'});
+      await cloud.setMode(bearer,mode);
+      return send(response,200,{...await cloud.mode(),role:member.role});
+    }
     if (url.pathname === '/api/detector-alerts' && request.method === 'GET') {
       return send(response, 200, { alerts: benchAlerts });
     }
     if (benchFile && url.pathname === '/api/detector-alerts' && request.method === 'POST') {
       return await ingestBenchAlert(request, response);
     }
-    if(url.pathname==='/api/deliveries' && request.method==='GET')return send(response,200,{events:journal?.list()??[],enabled:!!journal})
-    if(url.pathname==='/api/incidents' && request.method==='GET')return send(response,200,{incidents:journal?.incidents()??[],enabled:!!journal})
+    if(url.pathname==='/api/deliveries' && request.method==='GET')return send(response,200,{events:await journal?.list()??[],enabled:!!journal})
+    if(url.pathname==='/api/incidents' && request.method==='GET')return send(response,200,{incidents:await journal?.incidents()??[],enabled:!!journal})
     if(url.pathname==='/api/sim/up' && request.method==='POST'){
       url.searchParams.set('event','up')
       return await ingest(request,response,url)
@@ -244,4 +268,4 @@ server.on('listening', () => {
     spawn('rundll32.exe', ['url.dll,FileProtocolHandler', dashboardUrl], { windowsHide: true, stdio: 'ignore' }).on('error', () => {});
   }
 });
-server.listen(port, '127.0.0.1');
+server.listen(port, cloud && process.env.FG_HOST === '0.0.0.0' ? '0.0.0.0' : '127.0.0.1');
