@@ -1,0 +1,44 @@
+Read Documentation/MANUAL_CONTINUATION_GUIDE.md first. This review subset preserves relative source paths. Names and home directories sanitized. Adapter requirements transcribed from verified installation. This is not a deployable backup. Missing by design: device_secrets.h, toolchains, LMIC, builds, private backups, state, audio, weights, logs and dependencies.
+Local top-level directories
+- .local
+- AI_Model
+- Arduino
+- Backend
+- Backup
+- Dashboard
+- Documentation
+- Libraries
+- LoRaWAN
+- Raspberry_Pi
+- Simulation
+- Tests
+
+Included files
+- AI_Model/ForestGuard_AI_Model/requirements.txt
+- Arduino/ForestGuard_Node_V2/ForestGuard_Node_V2.ino
+- Arduino/ForestGuard_Node_V2/node.h
+- Arduino/ForestGuard_Node_V2/nonce_store.h
+- Dashboard/package.json
+- Dashboard/server/deliveries.mjs
+- Dashboard/server/index.mjs
+- Dashboard/src/dashboard.html
+- Dashboard/src/dashboard.ts
+- Dashboard/src/uplink.mjs
+- Dashboard/tools/pi_monitor.py
+- Documentation/Arduino_V2_TEST_RESULTS.md
+- Documentation/COMMUNICATION_PROTOCOL.md
+- Documentation/FINAL_VERIFICATION_REPORT.md
+- Documentation/HANDOFF_RESULTS.md
+- Documentation/MANUAL_CONTINUATION_GUIDE.md
+- LoRaWAN/forestguard.js
+- PROJECT_STATE.md
+- Raspberry_Pi/requirements.txt
+- Raspberry_Pi/transport.py
+- Simulation/demo.py
+- Simulation/local.py
+- Tests/V2/build.ps1
+- Tests/V2/codec.mjs
+- Tests/V2/host.cpp
+- Tests/V2/native.ps1
+- Tests/V2/vectors.json
+- Tests/native/EEPROM.h

@@ -184,6 +184,13 @@
 
     @if (view() === 'alerts') {
       <section class="card">
+        <div class="card-heading"><div><h2>Incident deliveries</h2><p>{{deliveryNote()}}</p></div></div>
+        <div class="table-wrap"><table><thead><tr><th>Transport</th><th>Audio</th><th>State</th><th>Peak</th><th>UTC</th><th>Delivery / incident</th></tr></thead>
+        <tbody>@for (r of deliveries(); track $index) {
+          <tr><td><strong>{{r.transport}}</strong></td><td>{{r.source}}</td><td>{{r.status}}</td><td>{{r.confidence}}%</td><td>{{when(r.updatedAt)}}</td><td>{{r.eventId}}<br>{{r.incidentId}}</td></tr>
+        }</tbody></table></div>
+      </section>
+      <section class="card">
         <div class="card-heading"><div><h2>Local detector alerts</h2><p>FG-01 · Raspberry Pi · Wi-Fi</p></div></div>
         <div class="table-wrap"><table>
           <thead><tr><th>Device</th><th>Detection</th><th>Peak score</th><th>Source</th><th>Started · Beirut</th><th>Duration / last update</th></tr></thead>

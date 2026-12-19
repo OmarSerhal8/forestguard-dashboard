@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { eventDeviceEui, isStoredUplink, normalizeUplink } from '../src/uplink.mjs';
 
+const journal=process.env.FG_LEDGER ? (await import('./deliveries.mjs')).ledger(process.env.FG_LEDGER) : null
 const root = fileURLToPath(new URL('../dist/browser/', import.meta.url));
 const dataFile = resolve(process.env.FG_DATA_FILE || fileURLToPath(new URL('../data/uplinks.json', import.meta.url)));
 const secret = process.env.FG_WEBHOOK_TOKEN;
@@ -100,7 +101,7 @@ async function ingestBenchAlert(request, response) {
   const saved = benchQueue.then(async () => {
     const previous = benchAlerts.find(row => row.id === id);
     if (previous && (!status || !previous.status || previous.source !== source || previous.time !== time ||
-        ['ENDED', 'INTERRUPTED'].includes(previous.status) || windowEnd <= previous.windowEnd ||
+        ['ENDED', 'INTERRUPTED'].includes(previous.status) || (windowEnd < previous.windowEnd || (windowEnd === previous.windowEnd && status !== "INTERRUPTED")) ||
         durationSeconds < previous.durationSeconds || status === 'STARTED')) return;
     if (!previous && status && status !== 'STARTED') return;
     const next = [{ id, deviceId, source, time, score, windowEnd, windowSize, positiveCount, status, updatedAt, durationSeconds },
@@ -162,6 +163,14 @@ async function ingest(request, response, url) {
   } catch {
     return send(response, 400, { error: 'Invalid JSON.' });
   }
+  const mock=url.pathname==='/api/sim/up'
+  if(mock || (event?.fPort===42 && typeof event.data==='string' && Buffer.from(event.data,'base64')[2]===3)){
+    if(!journal)return send(response,503,{error:'Ledger disabled'})
+    if (mock ? (esibGatewayId || deviceEui!=='0000000000000001' || event?.deviceInfo?.devEui!==deviceEui || event?.rxInfo?.length!==0)
+             : (deviceEui==='0000000000000001' || event?.deviceInfo?.devEui?.toLowerCase()!==deviceEui))return send(response,403,{})
+    const [code,result]=journal.accept(event,mock?'SIMULATION':'WEBHOOK_UNVERIFIED')
+    return send(response,code,result)
+  }
   if (eventDeviceEui(event) !== deviceEui) return response.writeHead(204).end();
   let frame;
   try {
@@ -184,6 +193,11 @@ const server = createServer(async (request, response) => {
     }
     if (benchFile && url.pathname === '/api/detector-alerts' && request.method === 'POST') {
       return await ingestBenchAlert(request, response);
+    }
+    if(url.pathname==='/api/deliveries' && request.method==='GET')return send(response,200,{events:journal?.list()??[],enabled:!!journal})
+    if(url.pathname==='/api/sim/up' && request.method==='POST'){
+      url.searchParams.set('event','up')
+      return await ingest(request,response,url)
     }
     if (url.pathname === '/api/uplinks' && request.method === 'GET') {
       return send(response, 200, { uplinks, esibGatewayId, ingestionEnabled: Boolean(expectedToken) });

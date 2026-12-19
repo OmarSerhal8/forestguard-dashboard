@@ -1,0 +1,20 @@
+[
+  {
+    "hex": "4647010000000000000000000000",
+    "version": 1
+  },
+  {
+    "hex": "46470201015fffffffffffffffff",
+    "version": 2
+  },
+  {
+    "hex": "46470301015f000000000000007d0100112233445566778899aabbccddeeff6553f100",
+    "version": 3,
+    "ack": "46470301000000000000007d"
+  },
+  {
+    "hex": "46470301015fffffffffffffffff0100112233445566778899aabbccddeeff6553f100",
+    "version": 3,
+    "ack": "46470301ffffffffffffffff"
+  }
+]

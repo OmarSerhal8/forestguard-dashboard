@@ -118,6 +118,18 @@ export class Dashboard implements OnInit, OnDestroy {
   private poll?: ReturnType<typeof setInterval>;
   private detectorPoll?: ReturnType<typeof setInterval>;
 
+  readonly deliveries=signal<Array<{incidentId:string,eventId:string,status:string,confidence:number,source:string,transport:string,updatedAt:number}>>([])
+  readonly deliveryNote=signal('Connecting')
+  async loadDeliveries(){
+    try {
+      const r=await fetch('./api/deliveries',{cache:'no-store',signal:AbortSignal.timeout(2500)})
+      if(!r.ok) throw Error()
+      const data=await r.json()
+      this.deliveries.set(data.events)
+      this.deliveryNote.set(data.enabled?'SQLite • last 500 updates • no gateway proof':'Ledger disabled')
+    }catch{this.deliveryNote.set('Offline • last known data')}
+  }
+  when(s:number){return new Date(s*1000).toISOString()}
   ngOnInit() {
     const page = location.hash.slice(1);
     if (this.nav.some(item => item.id === page)) this.view.set(page as View);
@@ -136,6 +148,7 @@ export class Dashboard implements OnInit, OnDestroy {
   }
 
   async refreshDetector() {
+    void this.loadDeliveries()
     try {
       const response = await fetch('./api/detector-alerts', { cache: 'no-store', signal: AbortSignal.timeout(2500) });
       if (!response.ok) throw new Error();
