@@ -195,6 +195,7 @@ const server = createServer(async (request, response) => {
       return await ingestBenchAlert(request, response);
     }
     if(url.pathname==='/api/deliveries' && request.method==='GET')return send(response,200,{events:journal?.list()??[],enabled:!!journal})
+    if(url.pathname==='/api/incidents' && request.method==='GET')return send(response,200,{incidents:journal?.incidents()??[],enabled:!!journal})
     if(url.pathname==='/api/sim/up' && request.method==='POST'){
       url.searchParams.set('event','up')
       return await ingest(request,response,url)

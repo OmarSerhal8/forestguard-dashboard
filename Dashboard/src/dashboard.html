@@ -184,13 +184,26 @@
 
     @if (view() === 'alerts') {
       <section class="card">
+        <div class="card-heading"><div><h2>Detector incidents</h2><p>{{ deliveryNote() }}</p></div>
+          <label class="select-control"><select aria-label="Filter transport" [value]="transportFilter()" (change)="transportFilter.set($any($event.target).value)">
+            <option value="all">All transport</option><option value="SIMULATION">Simulation</option><option value="WEBHOOK_UNVERIFIED">LoRaWAN · unverified</option>
+          </select></label>
+        </div>
+        <div class="table-wrap"><table><thead><tr><th>Device / incident</th><th>Status</th><th>Transport / audio</th><th>Peak</th><th>Started · Beirut</th><th>Duration / updates</th></tr></thead>
+          <tbody>@for (item of visibleIncidents(); track item.key) {
+            <tr><td><strong>FG-01</strong><small class="mono">{{ item.incidentId }}</small></td><td><span class="status" [attr.data-tone]="item.status === 'STARTED' || item.status === 'ONGOING' ? 'watch' : 'info'">{{ item.status }}</span></td>
+              <td>{{ item.transport }}<small>{{ item.source }}</small></td><td>{{ item.confidence }}%</td><td>{{ formatUplinkTime(when(item.startedAt)) }}</td><td>{{ incidentDuration(item.durationSeconds) }}<small>{{ item.deliveries }} stored updates</small></td></tr>
+          } @empty { <tr><td colspan="6" class="empty">No incident deliveries yet</td></tr> }</tbody>
+        </table></div>
+      </section>
+      <section class="card">
         <div class="card-heading"><div><h2>Incident deliveries</h2><p>{{deliveryNote()}}</p></div></div>
         <div class="table-wrap"><table><thead><tr><th>Transport</th><th>Audio</th><th>State</th><th>Peak</th><th>UTC</th><th>Delivery / incident</th></tr></thead>
-        <tbody>@for (r of deliveries(); track $index) {
+        <tbody>@for (r of visibleDeliveries(); track $index) {
           <tr><td><strong>{{r.transport}}</strong></td><td>{{r.source}}</td><td>{{r.status}}</td><td>{{r.confidence}}%</td><td>{{when(r.updatedAt)}}</td><td>{{r.eventId}}<br>{{r.incidentId}}</td></tr>
         }</tbody></table></div>
       </section>
-      <section class="card">
+      @if (detectorAlerts().length) { <section class="card">
         <div class="card-heading"><div><h2>Local detector alerts</h2><p>FG-01 · Raspberry Pi · Wi-Fi</p></div></div>
         <div class="table-wrap"><table>
           <thead><tr><th>Device</th><th>Detection</th><th>Peak score</th><th>Source</th><th>Started · Beirut</th><th>Duration / last update</th></tr></thead>
@@ -202,7 +215,7 @@
             }
           </tbody>
         </table></div>
-      </section>
+      </section> }
       <section class="card">
         <div class="card-heading log-header">
           <div><h2>Detection log</h2><p>Acoustic classifications for review</p></div>

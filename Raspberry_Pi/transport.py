@@ -1,5 +1,5 @@
 """ForestGuard V2 transport. The CLI only drives SIM; no auto-arm, fallback or START."""
-import argparse,base64,datetime as dt,decimal,http.client,json,logging,os,re,sqlite3,struct,sys,time
+import argparse,base64,datetime as dt,decimal,http.client,json,logging,os,re,secrets,sqlite3,struct,sys,time
 from pathlib import Path
 from urllib.parse import urlsplit
 SOURCES=['SIMULATED','WAV replay','Microphone']
@@ -28,6 +28,24 @@ class Outbox:
                 self.db.execute('INSERT INTO scope VALUES (?)',(mode,))
             if self.db.execute('SELECT mode FROM scope').fetchone()[0]!=mode:raise ValueError('wrong queue mode')
         self.db.execute('CREATE TABLE IF NOT EXISTS q(k TEXT UNIQUE,id TEXT PRIMARY KEY,p BLOB,tries INTEGER DEFAULT 0,result TEXT)')
+        # Each sender database has its own persistent 40-bit namespace. The high
+        # bit separates newly allocated IDs from the original small counters.
+        # Existing queued or delivered bytes and IDs remain exactly as stored.
+        self.db.execute('CREATE TABLE IF NOT EXISTS allocator(namespace INTEGER NOT NULL, next_counter INTEGER NOT NULL)')
+        with self.db:
+            self.db.execute('BEGIN IMMEDIATE')
+            if not self.db.execute('SELECT 1 FROM allocator').fetchone():
+                namespace=(1 << 39) | secrets.randbits(39)
+                self.db.execute('INSERT INTO allocator VALUES (?, 1)',(namespace,))
+
+    def allocate(self):
+        namespace,counter=self.db.execute('SELECT namespace,next_counter FROM allocator').fetchone()
+        if not 1 <= counter < (1 << 24):
+            raise OverflowError('delivery ID namespace exhausted')
+        eid=f'{(namespace << 24) | counter:016x}'
+        self.db.execute('UPDATE allocator SET next_counter=next_counter+1')
+        return eid
+
     def add(self,r):
         if r.get('deviceId')!='FG-01':raise ValueError('device')
         # Window index separates ongoing updates. A replay must carry the original identity.
@@ -40,7 +58,7 @@ class Outbox:
             if prev:
                 if encode(r,prev[0])!=prev[1]:raise ValueError('conflicting update')
                 return prev[0]
-            eid='%016x'%(int(self.db.execute('SELECT MAX(id) FROM q').fetchone()[0] or '0',16)+1)
+            eid=self.allocate()
             self.db.execute('INSERT INTO q(k,id,p) VALUES (?,?,?)',(key,eid,encode(r,eid)))
             return eid
     def pending(self):

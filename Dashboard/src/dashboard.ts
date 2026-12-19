@@ -119,13 +119,18 @@ export class Dashboard implements OnInit, OnDestroy {
   private detectorPoll?: ReturnType<typeof setInterval>;
 
   readonly deliveries=signal<Array<{incidentId:string,eventId:string,status:string,confidence:number,source:string,transport:string,updatedAt:number}>>([])
+  readonly incidents=signal<Array<{key:string,deviceEui:string,incidentId:string,transport:string,source:string,status:string,confidence:number,startedAt:number,updatedAt:number,durationSeconds:number,deliveries:number}>>([])
+  readonly transportFilter=signal<'all'|'SIMULATION'|'WEBHOOK_UNVERIFIED'>('all');
+  readonly visibleIncidents=computed(()=>this.incidents().filter(item=>this.transportFilter()==='all'||item.transport===this.transportFilter()));
+  readonly visibleDeliveries=computed(()=>this.deliveries().filter(item=>this.transportFilter()==='all'||item.transport===this.transportFilter()));
   readonly deliveryNote=signal('Connecting')
   async loadDeliveries(){
     try {
-      const r=await fetch('./api/deliveries',{cache:'no-store',signal:AbortSignal.timeout(2500)})
-      if(!r.ok) throw Error()
-      const data=await r.json()
+      const [r, i]=await Promise.all([fetch('./api/deliveries',{cache:'no-store',signal:AbortSignal.timeout(2500)}),fetch('./api/incidents',{cache:'no-store',signal:AbortSignal.timeout(2500)})]);
+      if(!r.ok || !i.ok) throw Error()
+      const [data, summary]=await Promise.all([r.json(),i.json()]);
       this.deliveries.set(data.events)
+      this.incidents.set(summary.incidents)
       this.deliveryNote.set(data.enabled?'SQLite • last 500 updates • no gateway proof':'Ledger disabled')
     }catch{this.deliveryNote.set('Offline • last known data')}
   }

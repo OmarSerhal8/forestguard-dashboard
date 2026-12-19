@@ -11,6 +11,29 @@ export function ledger(path) {
  const insert=db.prepare('INSERT INTO deliveries VALUES (?,?,?,?,?,?)')
  return {
   list(){return db.prepare('SELECT record FROM deliveries ORDER BY rowid DESC LIMIT 500').all().map(r=>JSON.parse(r.record))},
+  incidents(){
+   // Aggregate every stored update; the delivery history endpoint can remain bounded.
+   const rows=db.prepare(`SELECT transport,device,record,received,rowid FROM deliveries ORDER BY rowid ASC`).all()
+   const incidents=new Map()
+   for(const row of rows){
+    const event=JSON.parse(row.record)
+    const key=[row.transport,row.device,event.incidentId].join(':')
+    let incident=incidents.get(key)
+    if(!incident){
+     incident={key,deviceEui:row.device,incidentId:event.incidentId,transport:row.transport,source:event.source,
+      startedAt:event.updatedAt,updatedAt:event.updatedAt,status:event.status,confidence:event.confidence,
+      deliveries:0,received:row.received}
+     incidents.set(key,incident)
+    }
+    incident.deliveries++
+    incident.startedAt=Math.min(incident.startedAt,event.updatedAt)
+    incident.confidence=Math.max(incident.confidence,event.confidence)
+    if(event.updatedAt>=incident.updatedAt){
+     incident.updatedAt=event.updatedAt;incident.status=event.status;incident.received=row.received
+    }
+   }
+   return [...incidents.values()].map(row=>({...row,durationSeconds:row.updatedAt-row.startedAt})).sort((a,b)=>b.updatedAt-a.updatedAt)
+  },
   accept(event,transport) {
    const device=event.deviceInfo?.devEui?.toLowerCase()
    if(!/^[0-9a-f]{16}$/.test(device)||!['SIMULATION','WEBHOOK_UNVERIFIED'].includes(transport)||
