@@ -1,0 +1,7 @@
+Based on unmodified MCCI arduino-lmic v4.1.1 source files.
+https://github.com/mcci-catena/arduino-lmic/tree/v4.1.1
+Changes: unique Arduino library name and forestguard_lmic.h wrapper;
+project configuration selects EU868, SX1276, MAC 1.0.2, Class A only,
+64-byte maximum radio frame.
+The sketch implements onEvent(). Original source licenses are preserved.
+This library is isolated from the ordinary MCCI library installed on this PC.

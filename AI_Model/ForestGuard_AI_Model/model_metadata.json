@@ -1,0 +1,43 @@
+{
+  "model": "PANNs Cnn14_8k V2",
+  "classes": [
+    {
+      "index": 0,
+      "label": "background"
+    },
+    {
+      "index": 1,
+      "label": "chainsaw"
+    }
+  ],
+  "output": {
+    "name": "score",
+    "shape": [
+      1,
+      1
+    ],
+    "type": "float32",
+    "meaning": "sigmoid chainsaw score"
+  },
+  "threshold": 0.75,
+  "input": {
+    "name": "audio",
+    "shape": [
+      1,
+      24000
+    ],
+    "type": "float32",
+    "sample_rate_hz": 8000,
+    "channels": 1,
+    "window_seconds": 3,
+    "hop_seconds": 1
+  },
+  "sha256": {
+    "models/panns_fp32.onnx": "799e5e33108bce287fc214bcd97391c0b238acc84cde9c8dcac39df7a1c25e76",
+    "models/original/best.pt": "79fb5e8a72192028e7a0ca8c53eb2b0b1e712eabeca125b550262f669a7b49e5",
+    "models/original/Cnn14_8k_mAP=0.416.pth": "ac5742c797cfa4be050c33aeab3865c6c345180334815aa356d7ccd9f39a8601",
+    "models/original/LICENSE.MIT": "7e540655d851d9737fafaa9f0cbd064c3a29bdfe5e937ee07a09360f85161975",
+    "models/original/PLAN.json": "b98e50f0090c7c540d676ebc434c0dbe170475dca20e18065d3f6bcd05a8b290",
+    "models/original/zenodo_3987831.json": "56a0b2ed85cc25741d8dedcff2aa2372a75518b3049a24755aa4f6b89fd7339c"
+  }
+}

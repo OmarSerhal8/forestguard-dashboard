@@ -15,3 +15,7 @@ ForestGuard uses a Raspberry Pi to detect chainsaw sounds and an Arduino to hand
 The microphone-to-dashboard path has been exercised through the physical Arduino in USB simulation mode with a Supabase storage receipt. Reception through the ESIB gateway and the radio application acknowledgement still require field verification.
 
 See the [project state](PROJECT_STATE.md) and [communication protocol](Documentation/COMMUNICATION_PROTOCOL.md). Running the hardware integration requires the separately supplied model weights and private device configuration.
+
+## Source coverage
+
+The final branch includes the [Pi model runtime and preprocessing](AI_Model/ForestGuard_AI_Model/), the [Arduino LMIC dependency with its upstream license](Libraries/ForestGuard_LMIC/), and the integration code listed above. The model package separately supplies the weights and reference WAV recordings. Arduino builds require the private `device_secrets.h` and a local Arduino AVR toolchain. Earlier model-training experiments and datasets are managed separately from this deployment repository.

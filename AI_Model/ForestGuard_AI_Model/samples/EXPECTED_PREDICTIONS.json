@@ -1,0 +1,76 @@
+{
+  "scope": "Internal playback fixtures, not independent test data. Predictions measured on Windows CPU using packaged FP32 graph and original PyTorch weights.",
+  "threshold": 0.75,
+  "tracks": [
+    {
+      "file": "C1_chainsaw_R0cda378f.wav",
+      "human_label": "CHAINSAW",
+      "expected": {
+        "predicted_class": "chainsaw",
+        "confidence": 0.9781512022018433,
+        "chainsaw_score": 0.9781512022018433,
+        "threshold": 0.75,
+        "windows": 28,
+        "candidate_alert": true,
+        "first_alert_s": 4.0
+      },
+      "original_score": 0.9781512022018433
+    },
+    {
+      "file": "C2_chainsaw_Rcfed2b18.wav",
+      "human_label": "CHAINSAW",
+      "expected": {
+        "predicted_class": "chainsaw",
+        "confidence": 0.9991213083267212,
+        "chainsaw_score": 0.9991213083267212,
+        "threshold": 0.75,
+        "windows": 28,
+        "candidate_alert": true,
+        "first_alert_s": 4.0
+      },
+      "original_score": 0.999121367931366
+    },
+    {
+      "file": "C3_chainsaw_Rcdf50c43.wav",
+      "human_label": "CHAINSAW",
+      "expected": {
+        "predicted_class": "chainsaw",
+        "confidence": 0.7901462316513062,
+        "chainsaw_score": 0.7901462316513062,
+        "threshold": 0.75,
+        "windows": 28,
+        "candidate_alert": true,
+        "first_alert_s": 5.0
+      },
+      "original_score": 0.790145993232727
+    },
+    {
+      "file": "E1_forest_control_Rd11e531c.wav",
+      "human_label": "NO_CHAINSAW",
+      "expected": {
+        "predicted_class": "background",
+        "confidence": 0.9441247284412384,
+        "chainsaw_score": 0.0558752715587616,
+        "threshold": 0.75,
+        "windows": 28,
+        "candidate_alert": false,
+        "first_alert_s": null
+      },
+      "original_score": 0.055875275284051895
+    },
+    {
+      "file": "E2_forest_control_R9f0359e7.wav",
+      "human_label": "NO_CHAINSAW",
+      "expected": {
+        "predicted_class": "background",
+        "confidence": 0.5963316261768341,
+        "chainsaw_score": 0.4036683738231659,
+        "threshold": 0.75,
+        "windows": 28,
+        "candidate_alert": false,
+        "first_alert_s": null
+      },
+      "original_score": 0.40366804599761963
+    }
+  ]
+}
