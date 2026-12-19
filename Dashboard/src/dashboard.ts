@@ -131,6 +131,7 @@ export class Dashboard implements OnInit, OnDestroy {
   readonly authNote=signal('');
   readonly sharedMode=signal<'SIMULATION'|'REAL'>('SIMULATION');
   readonly teamRole=signal('');
+  private sharedDatabase = false;
   private cloudAuth?: SupabaseClient;
   private authSubscription?: { unsubscribe(): void };
   readonly visibleIncidents=computed(()=>this.incidents().filter(item=>this.transportFilter()==='all'||item.transport===this.transportFilter()));
@@ -143,7 +144,7 @@ export class Dashboard implements OnInit, OnDestroy {
       const [data, summary]=await Promise.all([r.json(),i.json()]);
       this.deliveries.set(data.events)
       this.incidents.set(summary.incidents)
-      this.deliveryNote.set(data.enabled?(this.cloudAuth?'Supabase':'SQLite')+' • last 500 updates':'Ledger disabled')
+      this.deliveryNote.set(data.enabled?(this.sharedDatabase?'Supabase':'SQLite')+' • last 500 updates':'Ledger disabled')
     }catch{this.deliveryNote.set('Offline • last known data')}
   }
   when(s:number){return new Date(s*1000).toISOString()}
@@ -166,8 +167,9 @@ export class Dashboard implements OnInit, OnDestroy {
     try {
       const result = await fetch('./api/config', {cache:'no-store'});
       if (!result.ok) throw Error();
-      const { cloud } = await result.json();
-      if (!cloud) { this.access.set('local'); this.startPolling(); return; }
+      const { cloud, localDemo } = await result.json();
+      this.sharedDatabase = Boolean(cloud);
+      if (!cloud || localDemo) { this.access.set('local'); this.startPolling(); return; }
       this.cloudAuth = createClient(cloud.url, cloud.publicKey);
       const { data } = this.cloudAuth.auth.onAuthStateChange(() => { setTimeout(() => void this.checkMember(), 0); });
       this.authSubscription = data.subscription;

@@ -9,6 +9,7 @@ import { eventDeviceEui, isStoredUplink, normalizeUplink } from '../src/uplink.m
 const cloud = process.env.FG_SUPABASE_URL ? (await import('./cloud-ledger.mjs')).cloudLedger({
   url: process.env.FG_SUPABASE_URL, publicKey: process.env.FG_SUPABASE_PUBLIC_KEY, serviceKey: process.env.FG_SUPABASE_SERVICE_KEY
 }) : null;
+const localDemo = Boolean(cloud && process.env.FG_LOCAL_DEMO === '1' && process.env.FG_HOST === '127.0.0.1');
 const journal=cloud ?? (process.env.FG_LEDGER ? (await import('./deliveries.mjs')).ledger(process.env.FG_LEDGER) : null);
 const root = fileURLToPath(new URL('../dist/browser/', import.meta.url));
 const dataFile = resolve(process.env.FG_DATA_FILE || fileURLToPath(new URL('../data/uplinks.json', import.meta.url)));
@@ -216,17 +217,19 @@ const server = createServer(async (request, response) => {
   response.setHeader('X-Content-Type-Options', 'nosniff');
   try {
     const url = new URL(request.url, localOrigin);
-    if (url.pathname === '/api/config' && request.method === 'GET') return send(response,200,{cloud:cloud?.publicConfig ?? null});
+    const demoRead = localDemo && request.socket.remoteAddress === '127.0.0.1' &&
+      request.headers.host === `127.0.0.1:${port}` && request.method === 'GET';
+    if (url.pathname === '/api/config' && request.method === 'GET') return send(response,200,{cloud:cloud?.publicConfig ?? null,localDemo:demoRead});
     if (url.pathname === '/api/device-location' && request.method === 'POST') return await updateLocation(request,response);
     const ingestPath = request.method === 'POST' && ['/api/sim/up','/api/chirpstack'].includes(url.pathname);
     let member, bearer;
-    if (cloud && url.pathname.startsWith('/api/') && !ingestPath) {
+    if (cloud && url.pathname.startsWith('/api/') && !ingestPath && !demoRead) {
       bearer = request.headers.authorization?.match(/^Bearer (\S+)$/)?.[1];
       member = await cloud.member(bearer);
       if (!member) return send(response,401,{error:'Team member authentication required'});
     }
     if (url.pathname === '/api/device-location' && request.method === 'GET') return send(response,200,cloud ? await cloud.location() : localLocation);
-    if (url.pathname === '/api/mode' && request.method === 'GET') return send(response,200,cloud ? {...await cloud.mode(),role:member.role} : {mode:'SIMULATION',role:'local'});
+    if (url.pathname === '/api/mode' && request.method === 'GET') return send(response,200,cloud ? {...await cloud.mode(),role:member?.role ?? 'local'} : {mode:'SIMULATION',role:'local'});
     if (cloud && url.pathname === '/api/mode' && request.method === 'POST') {
       if (member.role !== 'admin') return send(response,403,{error:'Administrator required'});
       const mode=url.searchParams.get('mode');

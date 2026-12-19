@@ -39,6 +39,7 @@ $env:FG_LEDGER = Join-Path $state 'deliveries.sqlite'
 $env:FG_DATA_FILE = Join-Path $state 'legacy.json'
 $env:FG_BENCH_FILE = ''
 $env:FG_HOST = '127.0.0.1'
+$env:FG_LOCAL_DEMO = if ($Shared) { '1' } else { '0' }
 $endpoint = 'http://127.0.0.1:4219'
 if (!(Get-NetTCPConnection -LocalPort 4219 -State Listen -ErrorAction SilentlyContinue)) {
     Start-Process -FilePath (Get-Command node.exe).Source -ArgumentList 'server/index.mjs' -WorkingDirectory $dashboard -WindowStyle Hidden -RedirectStandardOutput (Join-Path $state 'server.log') -RedirectStandardError (Join-Path $state 'server-error.log')
@@ -48,7 +49,7 @@ try {
     for ($attempt=0; $attempt -lt 25; $attempt++) {
         try {
             $r = Invoke-RestMethod "$endpoint/api/config" -TimeoutSec 2
-            if (($Shared -and $r.cloud.url -eq $env:FG_SUPABASE_URL) -or (!$Shared -and !$r.cloud)) { $ready = $true; break }
+            if (($Shared -and $r.localDemo -and $r.cloud.url -eq $env:FG_SUPABASE_URL) -or (!$Shared -and !$r.cloud)) { $ready = $true; break }
         } catch {}
         Start-Sleep -Milliseconds 250
     }
