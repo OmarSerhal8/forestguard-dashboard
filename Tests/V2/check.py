@@ -15,11 +15,11 @@ sys.path.insert(0,str(root/'Dashboard/tools'))
 from pi_monitor import sustained_events
 def track(scores):
  return list(sustained_events(dict(score=v,window_end_s=i+3) for i,v in enumerate(scores)))
-rows=track([.75,0,.76,0,.8]+[.8]*300+[.1]*30)
-assert [r['status'] for r in rows]==['STARTED','ONGOING','ENDED']
+rows=track([.75,0,.76,0,.8]+[.8]*10+[.1]*20)
+assert [r['status'] for r in rows]==['STARTED','ONGOING','ONGOING','ENDED']
 assert rows[0]['windowEnd']==7 and len(set(r['id'] for r in rows))==1
 assert not track([.74]*10) and track([.9]*5)[-1]['status']=='INTERRUPTED'
-print('PASS tracker voting, peak, 300s update, quiet close, interruption')
+print('PASS tracker voting, peak, 10s update, quiet close, interruption')
 assert tr.percent(.945)==95 and tr.percent(0)==0 and tr.percent(1)==100
 for v in [-1,1.01,float('nan'),True]:rejects(lambda:tr.percent(v))
 r=example('STARTED')

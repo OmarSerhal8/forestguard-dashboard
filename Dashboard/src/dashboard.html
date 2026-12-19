@@ -209,10 +209,10 @@
             }
           </div>
         }
-        <div class="table-wrap"><table><thead><tr><th>Device / incident</th><th>Status</th><th>Transport / audio</th><th>Peak</th><th>Started · Beirut</th><th>Duration / updates</th></tr></thead>
+        <div class="table-wrap"><table><thead><tr><th>Device / incident</th><th>Status</th><th>Transport / audio</th><th>Peak</th><th>Started · Beirut</th><th>Last update / updates</th></tr></thead>
           <tbody>@for (item of visibleIncidents(); track item.key) {
             <tr><td><strong>FG-01</strong><small class="mono">{{ item.incidentId }}</small></td><td><span class="status" [attr.data-tone]="item.status === 'STARTED' || item.status === 'ONGOING' ? 'watch' : 'info'">{{ item.status }}</span></td>
-              <td>{{ item.transport }}<small>{{ item.source }}</small></td><td>{{ item.confidence }}%</td><td>{{ formatUplinkTime(when(item.startedAt)) }}</td><td>{{ incidentDuration(item.durationSeconds) }}<small>{{ item.deliveries }} stored updates</small></td></tr>
+              <td>{{ item.transport }}<small>{{ item.source }}</small></td><td>{{ item.confidence }}%</td><td>{{ formatUplinkTime(when(item.startedAt)) }}</td><td>{{ formatUplinkTime(when(item.updatedAt)) }}<small>{{ item.deliveries }} stored updates</small></td></tr>
           } @empty { <tr><td colspan="6" class="empty">No incident deliveries yet</td></tr> }</tbody>
         </table></div>
       </section>

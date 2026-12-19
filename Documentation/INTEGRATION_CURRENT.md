@@ -24,3 +24,5 @@ pwsh -File Start-Local.ps1 -Mic -Seconds 60  # bounded microphone check
 Or double-click `Start ForestGuard SIM.cmd` for the microphone mode. Enter the Pi SSH password when prompted. Open http://127.0.0.1:4219/#alerts. The local UI aggregates incident updates and retains the delivery history. The token and SQLite data are ignored by Git. There is no public endpoint for the local launcher.
 
 Progress is limited to local SIM. Real ESIB mode and authenticated shared online deployment require the separate authorized configurations. Model weights, hardware configuration, EEPROM and Tarek's original sender/database files were preserved. Use the physical SIM sender only with the assigned Uno V2.
+
+Demo update: ONGOING every 10 seconds and ENDED after 20 consecutive negative predictions. The dashboard shows start and last update times instead of duration.
