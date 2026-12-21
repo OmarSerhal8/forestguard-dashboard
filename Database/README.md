@@ -9,3 +9,24 @@ The local system remains available without any cloud account. `001_shared_schema
 5. Test with two authenticated team members and a nonmember. Verify shared state, denied anonymous/nonmember access, successful database commit, matched USB application receipt in SIM, unchanged duplicate delivery counts and denial of mismatched mode. The REAL selection changes the server-side preferred transport; the physical Uno is never armed by this dashboard. Real ChirpStack downlink scheduling and application receipt validation over RF remain separate tasks.
 
 The schema was checked against an isolated PostgreSQL-compatible test engine with a mock Auth schema. This validates SQL, membership policies, mode authorization and transaction outcomes in that environment. Actual Supabase Auth, hosted backend, field microphone and real RF end-to-end checks remain required as applicable.
+
+## Real LoRaWAN through the authorized ChirpStack MQTT integration
+
+The bridge in Dashboard/tools/chirpstack_mqtt_bridge.py runs on the same host as the backend. It subscribes to the one configured application/device uplink topic, requires the configured ESIB gateway ID in rxInfo, and sends the original JSON to the local authenticated ChirpStack ingress. Only after a matching LORAWAN storage receipt does it publish the 12-byte FG3 application receipt on FPort 43 to the same device command topic. A durable local SQLite file records publish attempts, so an ambiguous publish is not automatically repeated. MQTT broker acknowledgement means that the MQTT publish succeeded. The Arduino must still report REAL,APP_STORED for the corresponding delivery ID to confirm receipt over RF.
+
+Required from the university: current MQTT broker URL, actual ChirpStack Application ID (not its display name or JoinEUI), official ESIB gateway ID, and scoped MQTT access to event/up and command/down for IoT-G4. MQTT credentials, if required, use TLS. The AppKey on the Arduino is not an MQTT or ChirpStack credential.
+
+Set the existing private backend variables as documented above (including a dedicated FG_WEBHOOK_TOKEN, FG_DEVICE_EUI, and FG_ESIB_GATEWAY_ID). Select REAL mode through the shared administrator or authorized Supabase configuration. Restart the backend with the real ingress variables. The bridge uses these matching environment variables plus FG_CHIRPSTACK_APPLICATION_ID, FG_MQTT_URL, and optionally FG_MQTT_USERNAME/FG_MQTT_PASSWORD. From the repository root:
+
+    python -m pip install -r Dashboard/tools/requirements-mqtt.txt
+    python Dashboard/tools/chirpstack_mqtt_bridge.py --db .local/chirpstack-receipts.sqlite --backend http://127.0.0.1:4219
+
+Keep the receipt DB when restarting and inspect any ATTEMPTED record before trying to enqueue again. An application receipt may be transmitted in a later Class A receive window. Run the bridge before sending the next supervised real test. A real ESIB MQTT connection and radio application receipt remain unverified until this campus configuration is provided.
+
+Isolated bridge tests:
+
+    python Dashboard/tools/test_chirpstack_mqtt_bridge.py
+
+References:
+- https://www.chirpstack.io/docs/chirpstack/integrations/mqtt.html
+- https://www.chirpstack.io/docs/chirpstack/features/device-classes.html
