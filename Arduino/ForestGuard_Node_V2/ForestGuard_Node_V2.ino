@@ -46,7 +46,10 @@ void onEvent(ev_t ev){
  case EV_JOIN_TXCOMPLETE:tx=false;if(joins>=3){SAY("JOIN_LIMIT");cancelAll();}break;
  case EV_JOIN_FAILED:SAY("JOIN_FAILED");cancelAll();break;
  case EV_JOINED:
-  tx=false;joined=true;LMIC_setLinkCheckMode(0);LMIC_setAdrMode(1);SAY("JOINED");break;
+  // Campus demo: start data uplinks at the tested EU868 DR3 (SF9), 14 dBm.
+  // Keep OTAA channels, network receive parameters and LMIC duty scheduling.
+  tx=false;joined=true;LMIC_setLinkCheckMode(0);LMIC_setAdrMode(0);
+  LMIC_setDrTxpow(DR_SF9,14);SAY("JOINED");break;
  case EV_TXCOMPLETE:
   if(!busy||!tx||(LMIC.txrxFlags&TXRX_LENERR)){SAY("ERROR");cancelAll();break;}
   tx=busy=false;waiting=true;since=millis();EVENT("TX_COMPLETE");
