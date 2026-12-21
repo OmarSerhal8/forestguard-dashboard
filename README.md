@@ -19,3 +19,7 @@ See the [project state](PROJECT_STATE.md) and [communication protocol](Documenta
 ## Source coverage
 
 The final branch includes the [Pi model runtime and preprocessing](AI_Model/ForestGuard_AI_Model/), the [Arduino LMIC dependency with its upstream license](Libraries/ForestGuard_LMIC/), and the integration code listed above. The model package separately supplies the weights and reference WAV recordings. Arduino builds require the private `device_secrets.h` and a local Arduino AVR toolchain. Earlier model-training experiments and datasets are managed separately from this deployment repository.
+
+## Campus radio evidence in the dashboard
+
+Open the LoRaWAN Network page and import a timestamped Arduino REAL trace. The card correlates the OTAA join, uplink completion and matching network ACK by delivery ID. It displays application ACK and backend storage independently. The import is local to the viewer and does not create database records. For a local demonstration, a filtered trace can also be placed at Dashboard/dist/browser/radio-test.log after each Angular build; the loopback dashboard refreshes that file. Keep raw traces and credentials outside the public repository.

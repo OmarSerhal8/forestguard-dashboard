@@ -12,6 +12,7 @@ import {
 } from './data';
 import { isStoredUplink, normalizeUplink, Uplink } from './uplink.mjs';
 
+import { RadioTrace, parseRadioTrace } from './radio-trace.mjs';
 import { TerrainMap } from './terrain-map';
 import { DAY_MS, periodBucket } from './period.mjs';
 
@@ -60,6 +61,13 @@ export class Dashboard implements OnInit, OnDestroy {
   readonly gatewayId = signal<string | null>(null);
   readonly refreshing = signal(false);
   readonly networkInfo = signal('');
+  readonly radioTrace = signal<RadioTrace | null>(null);
+  private importedRadioTrace = false;
+  readonly radioDelivery = computed(() => {
+    const trace = this.radioTrace();
+    return trace ? this.deliveries().find(item => item.eventId === trace.eventId && item.transport !== 'SIMULATION') : undefined;
+  });
+
   readonly notice = signal('');
   readonly activeAlert = signal<string | null>(null);
   readonly selectedSensor = signal('FG-01');
@@ -326,9 +334,35 @@ export class Dashboard implements OnInit, OnDestroy {
     }
   }
 
+  async importRadioTrace(input: HTMLInputElement) {
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    try {
+      if (file.size > 100_000) throw new Error();
+      const trace = parseRadioTrace(await file.text());
+      if (!trace) throw new Error();
+      this.importedRadioTrace = true;
+      this.radioTrace.set(trace);
+      this.toast('Arduino serial evidence loaded');
+    } catch { this.toast('No completed REAL serial transmission found in this file.'); }
+  }
+
+  async loadLocalRadioTrace() {
+    if (location.hostname !== '127.0.0.1' || this.importedRadioTrace) return;
+    try {
+      const response = await fetch('./radio-test.log', {cache:'no-store', signal:AbortSignal.timeout(2000)});
+      if (response.ok) {
+        const trace = parseRadioTrace(await response.text());
+        if (trace) this.radioTrace.set(trace);
+      }
+    } catch { /* Optional local evidence file. */ }
+  }
+
   async refreshNetwork(interactive = false) {
     if (this.refreshing()) return;
     this.refreshing.set(true);
+    void this.loadLocalRadioTrace();
     try {
       const response = await this.apiFetch('./api/uplinks', { cache: 'no-store', signal: AbortSignal.timeout(5000) });
       if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) throw new Error();
