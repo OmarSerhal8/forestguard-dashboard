@@ -1,6 +1,7 @@
 param(
     [switch]$Mic,
     [switch]$Shared,
+    [switch]$OpenDashboard,
     [ValidateRange(-1,99)][int]$Device = -1,
     [ValidateRange(0,86400)][int]$Seconds = 0,
     [string]$Pi = 'forestguard.local'
@@ -71,6 +72,7 @@ try {
     $log = Join-Path $state ('capture-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
     Write-Host "Dashboard: $endpoint/#alerts"
     Write-Host 'SIMULATION ONLY. Enter the Pi SSH password if prompted.'
+    if ($OpenDashboard) { Start-Process "$endpoint/#alerts" }
     $remote | & ssh.exe -T -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -R 127.0.0.1:14219:127.0.0.1:4219 "forestguard@$Pi" 'tr -d "\015" | bash -s' 2>&1 | Tee-Object -FilePath $log
     if ($LASTEXITCODE -ne 0) { throw "Remote SIM failed (see $log)" }
     Write-Host 'SIM monitor completed. The dashboard remains available.'

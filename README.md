@@ -25,3 +25,11 @@ The final branch includes the [Pi model runtime and preprocessing](AI_Model/Fore
 Open the LoRaWAN Network page and import a timestamped Arduino REAL trace. The card correlates the OTAA join, uplink completion and matching network ACK by delivery ID. It displays application ACK and backend storage independently. The import is local to the viewer and does not create database records. For a local demonstration, a filtered trace can also be placed at Dashboard/dist/browser/radio-test.log after each Angular build; the loopback dashboard refreshes that file. Keep raw traces and credentials outside the public repository.
 
 Campus RF follow-up (21 December 2026): a confirmed 35-byte FG3 diagnostic at EU868 DR3 (SF9), 868.1 MHz and 14 dBm received a network ACK on its first attempt. The downlink contained no application bytes. The final V2 firmware now starts data uplinks at DR3 with ADR disabled for the campus demo; standard OTAA, duty scheduling, nonce journal and physical arm interlock are preserved. This is one diagnostic result and does not establish overall packet reliability. The ChirpStack/ESIB JSON integration remains required for backend storage.
+
+### One-command shared microphone demo (Windows)
+
+From any PowerShell terminal, run:
+
+    pwsh -File .\Start-ForestGuard.ps1
+
+When running from a different directory, use the absolute path to the script. It builds the dashboard, reuses the process's Supabase settings or prompts for the two keys, opens the local dashboard, and starts the Pi microphone monitor in SIMULATION transport mode. Use -Pi HOST if the Pi is reachable under a different hostname. The private key is passed to the backend process via its environment.
