@@ -314,6 +314,9 @@
             <div><span class="metric-icon" [class.mint]="trace.networkAckAt" [class.amber]="!trace.networkAckAt"><lucide-icon [img]="trace.networkAckAt ? icons.Check : icons.Clock3" [size]="19" /></span><strong>{{ trace.networkAckAt ? 'Network ACK received' : 'Network ACK pending' }}</strong><small>LoRaWAN downlink</small></div><lucide-icon [img]="icons.ArrowRight" [size]="18" />
             <div><span class="metric-icon" [class.mint]="trace.appAckAt && radioDelivery()" [class.amber]="!trace.appAckAt || !radioDelivery()"><lucide-icon [img]="trace.appAckAt && radioDelivery() ? icons.Check : icons.Clock3" [size]="19" /></span><strong>{{ trace.appAckAt ? 'Application ACK observed' : 'Application ACK pending' }}</strong><small>{{ radioDelivery() ? 'Matching backend delivery' : 'Backend delivery pending' }}</small></div>
           </div>
+          @if (storedRadioObservation(); as stored) {
+            <div class="network-note"><lucide-icon [img]="icons.ShieldCheck" [size]="20" /><div><strong>Supabase observation stored</strong><p>Real network ACK record · source Arduino USB · {{ stored.observation.audioSource }} · {{ formatUplinkTime(stored.received_at) }}. Application downlink receipt remains a separate check.</p></div></div>
+          }
           <div class="network-note"><lucide-icon [img]="icons.Radio" [size]="20" /><div><strong>Delivery <span class="mono">{{ trace.eventId }}</span></strong><p>Evidence is from the device's USB serial trace. ESIB gateway verification requires matching ChirpStack metadata. @if (trace.locked) { The test session later reported LOCKED_UNKNOWN. }</p></div></div>
         } @else {
           <p class="footnote">Load a timestamped Arduino REAL-mode serial log to display the observed network acknowledgement separately from backend receipts.</p>
@@ -328,6 +331,15 @@
           <div><span class="metric-icon mint"><lucide-icon [img]="icons.LayoutGrid" [size]="19" /></span><strong>ForestGuard</strong><small>Displays the event</small></div>
         </div>
         <div class="network-note"><lucide-icon [img]="icons.ShieldCheck" [size]="20" /><div><strong>Recorded bench test · 19 November 2026</strong><p>OTAA completed and the node reported one diagnostic transmission. Match an authenticated webhook uplink’s gateway ID to the ID assigned by ESIB to verify reception.</p></div></div>
+      </section>
+
+      <section class="card">
+        <div class="card-heading"><div><h2>Stored radio acknowledgements</h2><p>Supabase · Arduino USB observations</p></div></div>
+        <div class="table-wrap"><table><thead><tr><th>Delivery</th><th>Audio source / state</th><th>Network ACK</th><th>Observed · Lebanon time</th><th>Database receipt</th></tr></thead>
+          <tbody>@for (row of storedRadioObservations(); track row.delivery_id) {
+            <tr><td class="mono">{{row.delivery_id}}</td><td>{{row.observation.audioSource}} / {{row.observation.status}}</td><td><span class="status" data-tone="normal">Received</span></td><td>{{formatUplinkTime(row.observation.ackAt)}}</td><td><span class="status" data-tone="normal">Stored</span></td></tr>
+          } @empty {<tr><td colspan="5" class="empty">No network ACK observations stored</td></tr>}</tbody>
+        </table></div>
       </section>
 
       <section class="card uplink-card">

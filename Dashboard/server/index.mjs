@@ -220,6 +220,20 @@ const server = createServer(async (request, response) => {
     const demoRead = localDemo && request.socket.remoteAddress === '127.0.0.1' &&
       request.headers.host === `127.0.0.1:${port}` && request.method === 'GET';
     if (url.pathname === '/api/config' && request.method === 'GET') return send(response,200,{cloud:cloud?.publicConfig ?? null,localDemo:demoRead});
+    if (url.pathname === '/api/radio-observations' && request.method === 'POST') {
+      const candidate = request.headers['x-forestguard-token'];
+      if (!cloud) return send(response,503,{error:'Shared database required'});
+      if (!expectedSimToken || typeof candidate !== 'string' || !timingSafeEqual(sha(candidate),expectedSimToken)) return send(response,403,{});
+      let raw = '';
+      for await (const chunk of request) {
+        raw += chunk;
+        if (raw.length > 4096) return send(response,413,{});
+      }
+      let observation;
+      try { observation = JSON.parse(raw); } catch { return send(response,400,{}); }
+      const [code,result] = await cloud.recordRadioObservation(observation);
+      return send(response,code,result);
+    }
     if (url.pathname === '/api/device-location' && request.method === 'POST') return await updateLocation(request,response);
     const ingestPath = request.method === 'POST' && ['/api/sim/up','/api/chirpstack'].includes(url.pathname);
     let member, bearer;
@@ -228,6 +242,7 @@ const server = createServer(async (request, response) => {
       member = await cloud.member(bearer);
       if (!member) return send(response,401,{error:'Team member authentication required'});
     }
+    if (url.pathname === '/api/radio-observations' && request.method === 'GET') return send(response,200,{observations:cloud ? await cloud.radioObservations() : []});
     if (url.pathname === '/api/device-location' && request.method === 'GET') return send(response,200,cloud ? await cloud.location() : localLocation);
     if (url.pathname === '/api/mode' && request.method === 'GET') return send(response,200,cloud ? {...await cloud.mode(),role:member?.role ?? 'local'} : {mode:'SIMULATION',role:'local'});
     if (cloud && url.pathname === '/api/mode' && request.method === 'POST') {

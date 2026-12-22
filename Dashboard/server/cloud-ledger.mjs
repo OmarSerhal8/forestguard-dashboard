@@ -31,6 +31,31 @@ export function cloudLedger({ url, publicKey, serviceKey }) {
     async updateLocation(location) {
       checked(await db.rpc('set_prototype_location', {p_name:location.name,p_lat:location.lat,p_lon:location.lon,p_source:location.source}));
     },
+    async radioObservations() {
+      return checked(await db.from('radio_observations').select('delivery_id,observation,received_at').order('observed_at',{ascending:false}).limit(100));
+    },
+    async recordRadioObservation(observation) {
+      if (!observation || observation.evidenceSource !== 'ARDUINO_USB' || observation.networkAck !== true ||
+          !/^[0-9a-f]{70}$/.test(observation.payloadHex ?? '')) return [422,{}];
+      const raw = Buffer.from(observation.payloadHex,'hex');
+      const data = decodeUplink({bytes:[...raw],fPort:42}).data;
+      if (data?.schema !== 3 || data.eventId !== observation.deliveryId ||
+          data.incidentId !== observation.incidentId || data.source !== observation.audioSource ||
+          data.status !== observation.status || data.confidence !== observation.confidence) return [422,{}];
+      const times = [observation.joinedAt,observation.txAt,observation.ackAt].map(Date.parse);
+      if (!times.every(Number.isFinite) || times[0] > times[1] || times[1] > times[2]) return [422,{}];
+      const row = {delivery_id:data.eventId,device_id:'FG-01',observed_at:new Date(times[2]).toISOString(),observation};
+      const result = await db.from('radio_observations').insert(row);
+      if (result.error?.code === '23505') {
+        const previous = checked(await db.from('radio_observations').select('observation').eq('delivery_id',data.eventId).single());
+        const old = previous.observation;
+        const same = Object.keys(observation).length === Object.keys(old).length &&
+            Object.entries(observation).every(([key,value])=>old[key]===value);
+        return same ? [200,{stored:true,duplicate:true}] : [409,{error:'Conflicting observation'}];
+      }
+      checked(result);
+      return [200,{stored:true,duplicate:false}];
+    },
     async mode() {
       return checked(await db.from('project_settings').select('mode,updated_at').eq('id', true).single());
     },

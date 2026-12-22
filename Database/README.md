@@ -30,3 +30,13 @@ Isolated bridge tests:
 References:
 - https://www.chirpstack.io/docs/chirpstack/integrations/mqtt.html
 - https://www.chirpstack.io/docs/chirpstack/features/device-classes.html
+
+## Arduino network-ACK observation storage
+
+Apply Database/003_radio_observations.sql after the earlier migrations. When a physical radio test yields a matching REAL network ACK, the serial trace can be parsed and stored in the separate radio_observations table. This records the actual network ACK and originating FG3 packet as Arduino USB evidence. It does not assert that a ChirpStack application returned a JSON payload or an FPort 43 application ACK.
+
+For a shared loopback backend started with its private Supabase configuration and FG_SIM_TOKEN, run:
+
+    python Dashboard/tools/record_radio_observation.py PATH_TO_TIMESTAMPED_REAL_TRACE.log
+
+The network page shows a corresponding stored observation, if present. Keep the trace and private producer token outside Git. The 21 December SF9 test has an actual observation stored in the live Supabase project.

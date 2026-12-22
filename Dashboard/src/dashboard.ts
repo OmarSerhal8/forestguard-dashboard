@@ -63,6 +63,8 @@ export class Dashboard implements OnInit, OnDestroy {
   readonly networkInfo = signal('');
   readonly radioTrace = signal<RadioTrace | null>(null);
   private importedRadioTrace = false;
+  readonly storedRadioObservations = signal<Array<{delivery_id:string;observation:{evidenceSource:string;networkAck:boolean;audioSource:string;status:string;ackAt:string;frequencyHz?:number;dataRate?:number};received_at:string}>>([]);
+  readonly storedRadioObservation = computed(() => this.storedRadioObservations().find(row => row.delivery_id === this.radioTrace()?.eventId));
   readonly radioDelivery = computed(() => {
     const trace = this.radioTrace();
     return trace ? this.deliveries().find(item => item.eventId === trace.eventId && item.transport !== 'SIMULATION') : undefined;
@@ -363,6 +365,9 @@ export class Dashboard implements OnInit, OnDestroy {
     if (this.refreshing()) return;
     this.refreshing.set(true);
     void this.loadLocalRadioTrace();
+    void this.apiFetch('./api/radio-observations',{cache:'no-store',signal:AbortSignal.timeout(5000)})
+      .then(async response => { if(response.ok) this.storedRadioObservations.set((await response.json()).observations); })
+      .catch(() => {});
     try {
       const response = await this.apiFetch('./api/uplinks', { cache: 'no-store', signal: AbortSignal.timeout(5000) });
       if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) throw new Error();
