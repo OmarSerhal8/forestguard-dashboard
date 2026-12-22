@@ -32,4 +32,4 @@ From any PowerShell terminal, run:
 
     pwsh -File .\Start-ForestGuard.ps1
 
-When running from a different directory, use the absolute path to the script. It builds the dashboard, reuses the process's Supabase settings or prompts for the two keys, opens the local dashboard, and starts the Pi microphone monitor in SIMULATION transport mode. Use -Pi HOST if the Pi is reachable under a different hostname. The private key is passed to the backend process via its environment.
+When running from a different directory, use the absolute path to the script. It builds the dashboard, reuses the process's Supabase settings or the local Windows DPAPI credential file at %LOCALAPPDATA%/ForestGuard/demo-credentials.xml, or prompts for the two keys when neither is available, opens the local dashboard, and starts the Pi microphone monitor in SIMULATION transport mode. Use -Pi HOST if the Pi is reachable under a different hostname. The private key is passed to the backend process via its environment.

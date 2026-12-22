@@ -6,6 +6,20 @@ $ErrorActionPreference = 'Stop'
 if ($PSVersionTable.PSVersion.Major -lt 7) { throw 'Run this launcher with pwsh (PowerShell 7 or later).' }
 
 $env:FG_SUPABASE_URL = 'https://dnummaeggulwxmdnnrbj.supabase.co'
+# Local Windows credentials are encrypted for this user and machine.
+$credentialPath = Join-Path $env:LOCALAPPDATA 'ForestGuard/demo-credentials.xml'
+if (Test-Path -LiteralPath $credentialPath) {
+    $saved = Import-Clixml -LiteralPath $credentialPath
+    if (!$env:FG_SUPABASE_PUBLIC_KEY) {
+        $env:FG_SUPABASE_PUBLIC_KEY = $saved.Supabase.UserName
+    }
+    if (!$env:FG_SUPABASE_SERVICE_KEY) {
+        $env:FG_SUPABASE_SERVICE_KEY = $saved.Supabase.GetNetworkCredential().Password
+    }
+    if (!$env:FG_SIM_TOKEN) {
+        $env:FG_SIM_TOKEN = [System.Net.NetworkCredential]::new('', $saved.SimToken).Password
+    }
+}
 if (!$env:FG_SUPABASE_PUBLIC_KEY) {
     $env:FG_SUPABASE_PUBLIC_KEY = Read-Host 'Supabase publishable key'
 }
