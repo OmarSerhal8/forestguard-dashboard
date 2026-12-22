@@ -1,28 +1,24 @@
-"""Bridge an authorized ChirpStack v4 MQTT device to the existing ForestGuard backend."""
+"""Receive ForestGuard uplinks from an authorized ChirpStack v4 MQTT integration."""
 import argparse
 import base64
 import json
 import os
-from pathlib import Path
-import queue
 import re
-import sqlite3
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 
-def device_topics(application_id, dev_eui):
+def uplink_topic(application_id, dev_eui):
     if not re.fullmatch(r"[0-9a-fA-F-]{1,36}", application_id):
         raise ValueError("Invalid ChirpStack application ID")
     if not re.fullmatch(r"[0-9a-f]{16}", dev_eui):
         raise ValueError("Invalid DevEUI")
-    root = f"application/{application_id}/device/{dev_eui}"
-    return root + "/event/up", root + "/command/down"
+    return f"application/{application_id}/device/{dev_eui}/event/up"
 
 
 def verified_packet(event, application_id, dev_eui, gateway_id):
-    """Scope the payload to that application, device and confirmed gateway."""
+    """Check the device and application envelope and, when configured, the gateway."""
     if not isinstance(event, dict):
         return None
     info = event.get("deviceInfo")
@@ -30,12 +26,13 @@ def verified_packet(event, application_id, dev_eui, gateway_id):
         return None
     if str(info.get("devEui")).lower() != dev_eui or event.get("fPort") != 42:
         return None
-    receivers = event.get("rxInfo")
-    if not isinstance(receivers, list) or not any(
-        isinstance(rx, dict) and str(rx.get("gatewayId")).lower() == gateway_id
-        for rx in receivers
-    ):
-        return None
+    if gateway_id:
+        receivers = event.get("rxInfo")
+        if not isinstance(receivers, list) or not any(
+            isinstance(rx, dict) and str(rx.get("gatewayId")).lower() == gateway_id
+            for rx in receivers
+        ):
+            return None
     try:
         packet = base64.b64decode(event.get("data", ""), validate=True)
     except (ValueError, TypeError):
@@ -45,14 +42,18 @@ def verified_packet(event, application_id, dev_eui, gateway_id):
     return packet
 
 
-def store_at_backend(base, token, body):
+def backend_endpoint(base):
     url = urlsplit(base)
     if url.scheme != "http" or url.hostname != "127.0.0.1" or not url.port or (
         url.path not in ("", "/") or url.query or url.fragment or url.username or url.password
     ):
         raise ValueError("Use a local authenticated backend endpoint")
+    return f"http://127.0.0.1:{url.port}/api/chirpstack?event=up"
+
+
+def store_at_backend(endpoint, token, body):
     request = Request(
-        f"http://127.0.0.1:{url.port}/api/chirpstack?event=up",
+        endpoint,
         data=body,
         headers={"Content-Type": "application/json", "X-ForestGuard-Token": token},
     )
@@ -62,57 +63,39 @@ def store_at_backend(base, token, body):
         return json.load(response)
 
 
-def relay(raw, app, dev_eui, gateway_id, store, publish, db):
-    """Store a verified event before attempting its single application receipt."""
+def relay(raw, app, dev_eui, gateway_id, store):
+    """Forward the original ChirpStack JSON and check the database receipt."""
     if len(raw) > 100_000:
-        return "REJECTED"
+        return None
     try:
         event = json.loads(raw)
     except (ValueError, UnicodeError):
-        return "REJECTED"
+        return None
     packet = verified_packet(event, app, dev_eui, gateway_id)
     if packet is None:
-        return "REJECTED"
+        return None
     receipt = store(raw)
-    expected = (b"FG\x03\x01" + packet[6:14]).hex()
-    if not isinstance(receipt, dict) or receipt.get("transport") != "LORAWAN" or (
-        receipt.get("fPort") != 43 or receipt.get("ack") != expected
+    expected_transport = "LORAWAN" if gateway_id else "WEBHOOK_UNVERIFIED"
+    if not isinstance(receipt, dict) or receipt.get("transport") != expected_transport or (
+        receipt.get("ack") != (b"FG\x03\x01" + packet[6:14]).hex()
     ):
-        raise RuntimeError("No verified, matching database receipt")
-    eid = packet[6:14].hex()
-    # Persist before publishing. A timeout after publish is ambiguous; inspect
-    # the ChirpStack queue instead of automatically enqueueing another receipt.
-    with db:
-        reserved = db.execute(
-            "INSERT OR IGNORE INTO receipts(event_id,state) VALUES (?, 'ATTEMPTED')", (eid,)
-        ).rowcount
-    if not reserved:
-        return "ALREADY_ATTEMPTED"
-    payload = {
-        "devEui": dev_eui,
-        "confirmed": False,
-        "fPort": 43,
-        "data": base64.b64encode(bytes.fromhex(expected)).decode("ascii"),
-    }
-    publish(payload)
-    with db:
-        db.execute("UPDATE receipts SET state='BROKER_ACK' WHERE event_id=?", (eid,))
-    return "BROKER_ACK"
+        raise RuntimeError("No matching database receipt. Check the backend gateway configuration.")
+    return packet[6:14].hex(), expected_transport, bool(receipt.get("duplicate"))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--db", type=Path, required=True)
     parser.add_argument("--backend", default="http://127.0.0.1:4219")
     args = parser.parse_args()
     import paho.mqtt.client as mqtt
 
+    endpoint = backend_endpoint(args.backend)
     app = os.environ["FG_CHIRPSTACK_APPLICATION_ID"]
     dev_eui = os.environ["FG_DEVICE_EUI"].lower()
-    gateway = os.environ["FG_ESIB_GATEWAY_ID"].lower()
-    if not re.fullmatch(r"[0-9a-f]{16}", gateway):
-        raise ValueError("Confirmed ESIB gateway ID required")
-    up, down = device_topics(app, dev_eui)
+    gateway = os.environ.get("FG_ESIB_GATEWAY_ID", "").lower()
+    if gateway and not re.fullmatch(r"[0-9a-f]{16}", gateway):
+        raise ValueError("Invalid ESIB gateway ID")
+    topic = uplink_topic(app, dev_eui)
     url = urlsplit(os.environ["FG_MQTT_URL"])
     if url.scheme not in ("mqtt", "mqtts") or not url.hostname or (
         url.path not in ("", "/") or url.username or url.password or url.query or url.fragment
@@ -123,57 +106,77 @@ def main():
         raise ValueError("Private webhook token required")
     username = os.environ.get("FG_MQTT_USERNAME")
     password = os.environ.get("FG_MQTT_PASSWORD")
-    if username and url.scheme != "mqtts":
+    if (username or password) and url.scheme != "mqtts":
         raise ValueError("Use TLS for MQTT credentials")
+    if password and not username:
+        raise ValueError("Set FG_MQTT_USERNAME with the MQTT password")
 
-    db = sqlite3.connect(args.db)
-    db.execute("CREATE TABLE IF NOT EXISTS receipts(event_id TEXT PRIMARY KEY,state TEXT NOT NULL)")
-    inbox = queue.Queue()
-    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
+    # A stable session lets the broker redeliver an unacknowledged QoS 1 event.
+    client = mqtt.Client(
+        mqtt.CallbackAPIVersion.VERSION2, client_id=f"forestguard-{dev_eui}",
+        clean_session=False, manual_ack=True,
+    )
     if username:
         client.username_pw_set(username, password)
     if url.scheme == "mqtts":
         client.tls_set()
+    failure = None
+
+    def stop(reason):
+        nonlocal failure
+        failure = reason
+        client.disconnect()
 
     def on_connect(client, userdata, flags, reason, properties):
         if reason.is_failure:
-            print("MQTT connection rejected", flush=True)
+            stop(f"MQTT connection refused: {reason}")
+        elif client.subscribe(topic, qos=1)[0] != mqtt.MQTT_ERR_SUCCESS:
+            stop("MQTT subscription request failed")
+
+    def on_subscribe(client, userdata, mid, reasons, properties):
+        if not reasons or any(reason.is_failure for reason in reasons):
+            stop("MQTT subscription refused. Check read access for the device's uplink topic.")
         else:
-            client.subscribe(up, qos=1)
-            print("MQTT connected; listening for the configured device", flush=True)
+            print(f"Listening for MQTT uplinks on {topic}", flush=True)
 
     def on_message(client, userdata, message):
-        if message.topic == up and not message.retain:
-            inbox.put(message.payload)
-
-    def publish(payload):
-        if not client.is_connected():
-            raise RuntimeError("Broker disconnected")
-        info = client.publish(down, json.dumps(payload), qos=1, retain=False)
-        info.wait_for_publish(timeout=10)
-        if not info.is_published():
-            raise RuntimeError("Downlink publish outcome unknown")
+        if failure:
+            return
+        if message.topic == topic and not message.retain:
+            try:
+                stored = relay(message.payload, app, dev_eui, gateway,
+                               lambda body: store_at_backend(endpoint, token, body))
+            except HTTPError as error:
+                # Invalid frames can be dropped. Configuration and storage errors
+                # keep their MQTT QoS 1 acknowledgement pending.
+                if error.code == 422:
+                    print("Rejected invalid FG3 uplink", flush=True)
+                else:
+                    detail = " Check REAL mode and delivery conflicts." if error.code == 409 else ""
+                    stop(f"Backend returned HTTP {error.code}.{detail}")
+                    return
+            except (OSError, RuntimeError, ValueError) as error:
+                stop(f"Storage could not be confirmed ({type(error).__name__}). Check the backend and gateway configuration.")
+                return
+            else:
+                if stored:
+                    eid, transport, duplicate = stored
+                    print(eid, transport, "ALREADY_STORED" if duplicate else "STORED", flush=True)
+        if message.qos and client.ack(message.mid, message.qos) != mqtt.MQTT_ERR_SUCCESS:
+            stop("MQTT acknowledgement failed after handling the uplink")
 
     client.on_connect = on_connect
+    client.on_subscribe = on_subscribe
     client.on_message = on_message
-    client.connect(url.hostname, url.port or (8883 if url.scheme == "mqtts" else 1883))
-    client.loop_start()
     try:
-        while True:
-            raw = inbox.get()
-            try:
-                status = relay(raw, app, dev_eui, gateway,
-                               lambda body: store_at_backend(args.backend, token, body),
-                               publish, db)
-                print("FG3 bridge:", status, flush=True)
-            except (HTTPError, OSError, RuntimeError, ValueError) as error:
-                print("FG3 bridge error:", type(error).__name__, flush=True)
+        client.connect(url.hostname, url.port or (8883 if url.scheme == "mqtts" else 1883))
+        code = client.loop_forever()
+        if failure or code != mqtt.MQTT_ERR_SUCCESS:
+            raise SystemExit(failure or f"MQTT listener stopped ({code})")
+    except OSError as error:
+        raise SystemExit(f"Could not connect to the configured MQTT broker: {error.strerror or type(error).__name__}") from error
     except KeyboardInterrupt:
-        pass
-    finally:
         client.disconnect()
-        client.loop_stop()
-        db.close()
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 # Shared deployment preparation
 
-The local system remains available without any cloud account. `001_shared_schema.sql` is the migration for a **new team-owned Supabase project**. It creates project membership, shared mode, devices, incidents and deliveries, plus atomic FG3 ingestion and admin-only mode switching. GPS seed coordinates are illustrative. The cloud adapter is implemented but has not yet been connected to an actual Supabase project.
+The local system remains available without any cloud account. `001_shared_schema.sql` is the initial migration for a **new team-owned Supabase project**. It creates project membership, shared mode, devices, incidents and deliveries, plus atomic FG3 ingestion and admin-only mode switching. GPS seed coordinates are illustrative. The shared Supabase project has been exercised in SIMULATION mode.
 
 1. In the team's Supabase project, apply the migration once through the SQL editor. Invite/create team user accounts through Supabase Auth. Insert each authenticated team's `auth.users.id` into `project_members`, assigning `admin` only to responsible operators.
 2. Keep server variables in a private host configuration. `FG_SUPABASE_URL` and `FG_SUPABASE_PUBLIC_KEY` identify the public project endpoint and publishable key. `FG_SUPABASE_SERVICE_KEY` is server-only. `FG_SIM_TOKEN` is a distinct randomly generated 64-hex-character producer token. `FG_WEBHOOK_TOKEN` is only required for the separate authorized ESIB ingress; `FG_DEVICE_EUI` and `FG_ESIB_GATEWAY_ID` must be provided from the confirmed ESIB configuration. Never place these secrets in Git.
@@ -8,20 +8,20 @@ The local system remains available without any cloud account. `001_shared_schema
 4. For a Pi SIM producer using the existing local SSH launcher, load the same cloud project configuration and `FG_SIM_TOKEN` privately on the laptop, then run `pwsh -File Start-Local.ps1 -Shared -Mic`. The launcher uses a loopback backend to commit to the shared PostgreSQL database. The hosted dashboard reads the same incident and delivery rows. The shared mode must be SIMULATION for SIM ingestion.
 5. Test with two authenticated team members and a nonmember. Verify shared state, denied anonymous/nonmember access, successful database commit, matched USB application receipt in SIM, unchanged duplicate delivery counts and denial of mismatched mode. The REAL selection changes the server-side preferred transport; the physical Uno is never armed by this dashboard. Real ChirpStack downlink scheduling and application receipt validation over RF remain separate tasks.
 
-The schema was checked against an isolated PostgreSQL-compatible test engine with a mock Auth schema. This validates SQL, membership policies, mode authorization and transaction outcomes in that environment. Actual Supabase Auth, hosted backend, field microphone and real RF end-to-end checks remain required as applicable.
+The schema was also checked in an isolated PostgreSQL-compatible test engine with a mock Auth schema. The current campus MQTT integration still needs a live test.
 
 ## Real LoRaWAN through the authorized ChirpStack MQTT integration
 
-The bridge in Dashboard/tools/chirpstack_mqtt_bridge.py runs on the same host as the backend. It subscribes to the one configured application/device uplink topic, requires the configured ESIB gateway ID in rxInfo, and sends the original JSON to the local authenticated ChirpStack ingress. Only after a matching LORAWAN storage receipt does it publish the 12-byte FG3 application receipt on FPort 43 to the same device command topic. A durable local SQLite file records publish attempts, so an ambiguous publish is not automatically repeated. MQTT broker acknowledgement means that the MQTT publish succeeded. The Arduino must still report REAL,APP_STORED for the corresponding delivery ID to confirm receipt over RF.
+ChirpStack publishes received uplinks as JSON. The subscriber in Dashboard/tools/chirpstack_mqtt_bridge.py checks the event and forwards it to the local backend. The backend decodes FG3, stores the incident and delivery in Supabase, and serves the records to **Alert Log**. The subscriber only reads the configured uplink topic.
 
-Required from the university: current MQTT broker URL, actual ChirpStack Application ID (not its display name or JoinEUI), official ESIB gateway ID, and scoped MQTT access to event/up and command/down for IoT-G4. MQTT credentials, if required, use TLS. The AppKey on the Arduino is not an MQTT or ChirpStack credential.
+Required from the university: current MQTT broker URL, actual ChirpStack Application ID, and read access to the IoT-G4 uplink topic. Use TLS for credentialed MQTT connections. The Arduino AppKey belongs to OTAA.
 
-Set the existing private backend variables as documented above (including a dedicated FG_WEBHOOK_TOKEN, FG_DEVICE_EUI, and FG_ESIB_GATEWAY_ID). Select REAL mode through the shared administrator or authorized Supabase configuration. Restart the backend with the real ingress variables. The bridge uses these matching environment variables plus FG_CHIRPSTACK_APPLICATION_ID, FG_MQTT_URL, and optionally FG_MQTT_USERNAME/FG_MQTT_PASSWORD. From the repository root:
+Configure the backend and subscriber with matching FG_WEBHOOK_TOKEN and FG_DEVICE_EUI values. Set FG_ESIB_GATEWAY_ID in both when the official ID is available. A matching gateway is labeled LORAWAN. With no configured ID, the backend can store the event as WEBHOOK_UNVERIFIED. Select REAL mode through a shared administrator and restart the backend with the ingress variables. The subscriber also reads FG_CHIRPSTACK_APPLICATION_ID and FG_MQTT_URL, plus FG_MQTT_USERNAME and FG_MQTT_PASSWORD when required. From the repository root:
 
     python -m pip install -r Dashboard/tools/requirements-mqtt.txt
-    python Dashboard/tools/chirpstack_mqtt_bridge.py --db .local/chirpstack-receipts.sqlite --backend http://127.0.0.1:4219
+    python Dashboard/tools/chirpstack_mqtt_bridge.py
 
-Keep the receipt DB when restarting and inspect any ATTEMPTED record before trying to enqueue again. An application receipt may be transmitted in a later Class A receive window. Run the bridge before sending the next supervised real test. A real ESIB MQTT connection and radio application receipt remain unverified until this campus configuration is provided.
+Start one subscriber for the device before sending the supervised test uplink. Match the delivery ID in the subscriber log and Alert Log. The backend deduplicates repeated deliveries. On storage failure the subscriber exits with an error. A persistent MQTT session can redeliver an unacknowledged QoS 1 event after restart. QoS 0 events have no retry guarantee.
 
 Isolated bridge tests:
 
@@ -29,7 +29,6 @@ Isolated bridge tests:
 
 References:
 - https://www.chirpstack.io/docs/chirpstack/integrations/mqtt.html
-- https://www.chirpstack.io/docs/chirpstack/features/device-classes.html
 
 ## Arduino network-ACK observation storage
 
